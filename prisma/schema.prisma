@@ -1,0 +1,1138 @@
+generator client {
+  provider     = "prisma-client" // Prisma 7 generator (replaces prisma-client-js)
+  output       = "../lib/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum TenantAccessStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  SUSPENDED
+  BLOCKED
+  REJECTED
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  MOBILE_WALLET
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum InventoryMovementType {
+  PURCHASE
+  SALE
+  RETURN
+  ADJUSTMENT
+  TRANSFER_IN
+  TRANSFER_OUT
+  DAMAGE
+  OPENING_STOCK
+}
+
+enum FiscalAuthority {
+  FBR
+  PRA
+}
+
+enum FiscalStatus {
+  PENDING
+  PROCESSING
+  SUBMITTED
+  FAILED
+  CANCELLED
+}
+
+enum SyncStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum DeviceStatus {
+  ACTIVE
+  INACTIVE
+  REVOKED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum GoodsReceiptStatus {
+  POSTED
+  CANCELLED
+}
+
+enum SaleReturnStatus {
+  POSTED
+  VOIDED
+}
+
+enum RefundStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum ReturnDisposition {
+  RESTOCK
+  DAMAGED
+  QUARANTINE
+}
+
+// ==========================================
+// TENANT
+// ==========================================
+
+model Tenant {
+  id     String       @id @default(uuid()) @db.Uuid
+  name   String
+  slug   String       @unique
+  email  String?
+  phone  String?
+  // Business lifecycle status; separate from platform access approval.
+  status TenantStatus @default(ACTIVE)
+
+  // Platform access gate. New tenants cannot use POS operations until approved.
+  accessStatus          TenantAccessStatus @default(PENDING_APPROVAL)
+  accessStatusUpdatedAt DateTime           @default(now())
+  approvedAt            DateTime?
+  approvedBy            String?
+  accessStatusReason    String?
+
+  currency String @default("PKR")
+  timezone String @default("Asia/Karachi")
+
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  suppliers       Supplier[]
+  purchaseOrders  PurchaseOrder[]
+  goodsReceipts   GoodsReceipt[]
+  saleReturns     SaleReturn[]
+  saleRefunds     SaleRefund[]
+  stores          Store[]
+  users           User[]
+  roles           Role[]
+  rolePermissions RolePermission[]
+  userStores      UserStore[]
+  categories      Category[]
+  products        Product[]
+  barcodes        Barcode[]
+  prices          ProductPrice[]
+  taxRates        TaxRate[]
+  inventory       InventoryMovement[]
+  sales           Sale[]
+  saleItems       SaleItem[]
+  payments        Payment[]
+  shifts          Shift[]
+  terminals       Terminal[]
+  devices         Device[]
+  syncLogs        SyncLog[]
+  fiscalJobs      FiscalQueue[]
+
+  @@index([status])
+  @@index([accessStatus])
+  @@index([createdAt])
+}
+
+// ==========================================
+// STORE
+// ==========================================
+
+model Store {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+
+  name     String
+  code     String
+  address  String?
+  city     String?
+  phone    String?
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  terminals      Terminal[]
+  users          UserStore[]
+  inventory      InventoryMovement[]
+  sales          Sale[]
+  shifts         Shift[]
+  purchaseOrders PurchaseOrder[]
+  goodsReceipts  GoodsReceipt[]
+  saleReturns    SaleReturn[]
+
+  @@unique([tenantId, code])
+  @@unique([id, tenantId])
+  @@index([tenantId, isActive])
+}
+
+// ==========================================
+// ROLES
+// ==========================================
+
+model Role {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+
+  name        String
+  description String?
+  isSystem    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  users       User[]
+  permissions RolePermission[]
+
+  @@unique([tenantId, name])
+  @@unique([id, tenantId])
+}
+
+// ==========================================
+// PERMISSION CATALOG (GLOBAL)
+// ==========================================
+
+// Permission definitions are global and shared by all tenants.
+// Tenant-specific grants are stored separately in RolePermission.
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  description String?
+  module      String
+  isSystem    Boolean  @default(true)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  rolePermissions RolePermission[]
+
+  @@index([module, isActive])
+}
+
+// ==========================================
+// TENANT ROLE-PERMISSION ASSIGNMENTS
+// ==========================================
+
+// A role can receive permissions only within its own tenant.
+// RLS must be enabled for this table in the RBAC migration.
+model RolePermission {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  roleId       String   @db.Uuid
+  permissionId String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  role       Role       @relation(fields: [roleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, roleId, permissionId])
+  @@index([tenantId, roleId])
+  @@index([permissionId])
+}
+
+// ==========================================
+// USERS
+// ==========================================
+
+model User {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  roleId   String @db.Uuid
+
+  name         String
+  email        String
+  authUserId   String?
+  passwordHash String?
+  phone        String?
+  status       UserStatus @default(ACTIVE)
+
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  role     Role      @relation(fields: [roleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  authUser AuthUser? @relation(fields: [authUserId], references: [id], onDelete: SetNull)
+
+  stores                UserStore[]
+  shifts                Shift[]
+  sales                 Sale[]
+  devices               Device[]
+  createdPurchaseOrders PurchaseOrder[] @relation("PurchaseOrderCreatedBy")
+  receivedGoodsReceipts GoodsReceipt[]  @relation("GoodsReceiptReceivedBy")
+  processedSaleReturns  SaleReturn[]    @relation("SaleReturnProcessedBy")
+  processedSaleRefunds  SaleRefund[]    @relation("SaleRefundProcessedBy")
+
+  @@unique([tenantId, email])
+  @@unique([id, tenantId])
+  @@index([tenantId, status])
+  @@index([roleId, tenantId])
+  @@index([authUserId])
+}
+
+// ==========================================
+// USER STORE ACCESS
+// ==========================================
+
+model UserStore {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  userId   String @db.Uuid
+  storeId  String @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  store  Store  @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([userId, storeId])
+  @@index([tenantId, storeId])
+}
+
+// ==========================================
+// TERMINALS
+// ==========================================
+
+model Terminal {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  storeId  String @db.Uuid
+
+  name     String
+  code     String
+  isActive Boolean @default(true)
+
+  lastSyncAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  store  Store  @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  devices  Device[]
+  sales    Sale[]
+  shifts   Shift[]
+  syncLogs SyncLog[]
+
+  @@unique([storeId, code])
+  @@unique([id, tenantId])
+  @@index([tenantId, storeId])
+}
+
+// ==========================================
+// DEVICES
+// ==========================================
+
+model Device {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @db.Uuid
+  terminalId String  @db.Uuid
+  userId     String? @db.Uuid
+
+  name       String
+  deviceKey  String       @unique
+  status     DeviceStatus @default(ACTIVE)
+  lastSeenAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  terminal Terminal @relation(fields: [terminalId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  user     User?    @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([tenantId, status])
+  @@index([terminalId, tenantId])
+}
+
+// ==========================================
+// CATEGORIES
+// ==========================================
+
+model Category {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+
+  name        String
+  description String?
+  parentId    String? @db.Uuid
+  isActive    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  children Category[] @relation("CategoryHierarchy")
+
+  products Product[]
+
+  @@unique([tenantId, name])
+  @@unique([id, tenantId])
+  @@index([tenantId, isActive])
+  @@index([parentId, tenantId])
+}
+
+// ==========================================
+// PRODUCTS
+// ==========================================
+
+model Product {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @db.Uuid
+  categoryId String? @db.Uuid
+  taxRateId  String? @db.Uuid
+
+  name        String
+  sku         String
+  description String?
+  unit        String  @default("piece")
+
+  status ProductStatus @default(ACTIVE)
+
+  trackStock         Boolean @default(true)
+  allowNegativeStock Boolean @default(false)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  category Category? @relation(fields: [categoryId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  taxRate  TaxRate?  @relation(fields: [taxRateId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  barcodes           Barcode[]
+  prices             ProductPrice[]
+  inventory          InventoryMovement[]
+  saleItems          SaleItem[]
+  purchaseOrderItems PurchaseOrderItem[]
+  goodsReceiptItems  GoodsReceiptItem[]
+  saleReturnItems    SaleReturnItem[]
+
+  @@unique([tenantId, sku])
+  @@unique([id, tenantId])
+  @@index([tenantId, status])
+  @@index([categoryId, tenantId])
+  @@index([taxRateId, tenantId])
+  @@index([name])
+}
+
+// ==========================================
+// BARCODES
+// ==========================================
+
+model Barcode {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  productId String @db.Uuid
+
+  value     String
+  isPrimary Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([tenantId, value])
+  @@index([productId, tenantId])
+}
+
+// ==========================================
+// PRODUCT PRICES
+// ==========================================
+
+model ProductPrice {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  productId String @db.Uuid
+
+  price     Decimal  @db.Decimal(12, 2)
+  costPrice Decimal? @db.Decimal(12, 2)
+
+  effectiveFrom DateTime  @default(now())
+  effectiveTo   DateTime?
+  createdAt     DateTime  @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([id, tenantId])
+  @@index([tenantId, productId])
+  @@index([productId, tenantId, effectiveFrom])
+}
+
+// ==========================================
+// TAX RATES
+// ==========================================
+
+model TaxRate {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+
+  name      String
+  rate      Decimal          @db.Decimal(7, 4)
+  authority FiscalAuthority?
+  isActive  Boolean          @default(true)
+
+  // Whether the configured product price already includes this tax.
+  isInclusive Boolean @default(false)
+
+  // Tax rate validity window.
+  effectiveFrom DateTime  @default(now())
+  effectiveTo   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@unique([tenantId, name])
+  @@unique([id, tenantId])
+  @@index([tenantId, isActive])
+  @@index([tenantId, effectiveFrom, effectiveTo])
+}
+
+// ==========================================
+// SHIFTS
+// ==========================================
+
+model Shift {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  storeId    String @db.Uuid
+  terminalId String @db.Uuid
+  userId     String @db.Uuid
+
+  status ShiftStatus @default(OPEN)
+
+  openingCash  Decimal  @db.Decimal(12, 2)
+  closingCash  Decimal? @db.Decimal(12, 2)
+  expectedCash Decimal? @db.Decimal(12, 2)
+
+  openedAt DateTime  @default(now())
+  closedAt DateTime?
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  store    Store    @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  terminal Terminal @relation(fields: [terminalId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  user     User     @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  sales       Sale[]
+  saleRefunds SaleRefund[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, storeId, status])
+  @@index([userId, tenantId, openedAt])
+}
+
+// ==========================================
+// SALES
+// ==========================================
+
+model Sale {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @db.Uuid
+  storeId    String  @db.Uuid
+  terminalId String  @db.Uuid
+  userId     String  @db.Uuid
+  shiftId    String? @db.Uuid
+
+  localReceiptNo String
+  idempotencyKey String
+
+  status SaleStatus @default(COMPLETED)
+
+  subtotal       Decimal @db.Decimal(12, 2)
+  discountAmount Decimal @default(0) @db.Decimal(12, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(12, 2)
+
+  fbrTaxAmount Decimal @default(0) @db.Decimal(12, 2)
+  praTaxAmount Decimal @default(0) @db.Decimal(12, 2)
+
+  totalAmount Decimal @db.Decimal(12, 2)
+
+  currency String  @default("PKR")
+  notes    String?
+
+  soldAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  syncedAt DateTime?
+  voidedAt DateTime?
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  store    Store    @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  terminal Terminal @relation(fields: [terminalId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  user     User     @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  shift    Shift?   @relation(fields: [shiftId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  items      SaleItem[]
+  payments   Payment[]
+  inventory  InventoryMovement[]
+  fiscalJobs FiscalQueue[]
+  returns    SaleReturn[]
+  refunds    SaleRefund[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([storeId, localReceiptNo])
+  @@unique([id, tenantId])
+  @@index([tenantId, soldAt])
+  @@index([storeId, tenantId, status])
+  @@index([terminalId, tenantId, soldAt])
+}
+
+// ==========================================
+// SALE ITEMS
+// ==========================================
+
+model SaleItem {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  saleId    String @db.Uuid
+  productId String @db.Uuid
+
+  productName String
+  sku         String
+
+  quantity  Decimal @db.Decimal(12, 3)
+  unitPrice Decimal @db.Decimal(12, 2)
+
+  discountAmount Decimal @default(0) @db.Decimal(12, 2)
+
+  taxableAmount Decimal          @default(0) @db.Decimal(12, 2)
+  taxAuthority  FiscalAuthority?
+  taxRate       Decimal?         @db.Decimal(7, 4)
+  taxAmount     Decimal          @default(0) @db.Decimal(12, 2)
+
+  totalAmount Decimal @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sale    Sale    @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  returnItems SaleReturnItem[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, saleId])
+  @@index([tenantId, productId])
+}
+
+// ==========================================
+// PAYMENTS
+// ==========================================
+
+model Payment {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  saleId   String @db.Uuid
+
+  method PaymentMethod
+  status PaymentStatus @default(COMPLETED)
+
+  // Amount actually applied to settle the sale.
+  amount Decimal @db.Decimal(12, 2)
+
+  // Amount physically tendered by the customer.
+  tenderedAmount Decimal? @db.Decimal(12, 2)
+
+  // Change returned to the customer.
+  changeAmount Decimal @default(0) @db.Decimal(12, 2)
+
+  reference String?
+
+  paidAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sale   Sale   @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([tenantId, paidAt])
+  @@index([saleId, tenantId])
+}
+
+// ==========================================
+// INVENTORY MOVEMENTS
+// ==========================================
+
+model InventoryMovement {
+  id        String  @id @default(uuid()) @db.Uuid
+  tenantId  String  @db.Uuid
+  storeId   String  @db.Uuid
+  productId String  @db.Uuid
+  saleId    String? @db.Uuid
+
+  type InventoryMovementType
+
+  quantity Decimal  @db.Decimal(12, 3)
+  unitCost Decimal? @db.Decimal(12, 2)
+
+  reference String?
+  notes     String?
+
+  createdAt DateTime @default(now())
+
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  store              Store             @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  product            Product           @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  sale               Sale?             @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  goodsReceiptItemId String?           @unique @db.Uuid
+  goodsReceiptItem   GoodsReceiptItem? @relation(fields: [goodsReceiptItemId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  saleReturnItemId   String?           @unique @db.Uuid
+  saleReturnItem     SaleReturnItem?   @relation(fields: [saleReturnItemId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([goodsReceiptItemId, tenantId])
+  @@unique([saleReturnItemId, tenantId])
+  @@index([tenantId, storeId, productId, createdAt])
+  @@index([saleId, tenantId])
+}
+
+// ==========================================
+// SALES RETURNS
+// ==========================================
+
+model SaleReturn {
+  id            String @id @default(uuid()) @db.Uuid
+  tenantId      String @db.Uuid
+  saleId        String @db.Uuid
+  storeId       String @db.Uuid
+  processedById String @db.Uuid
+
+  returnNumber String
+  status       SaleReturnStatus @default(POSTED)
+
+  // Monetary snapshots are calculated from the original SaleItem values.
+  subtotal       Decimal @db.Decimal(12, 2)
+  discountAmount Decimal @default(0) @db.Decimal(12, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(12, 2)
+  totalAmount    Decimal @db.Decimal(12, 2)
+
+  reason     String?
+  notes      String?
+  returnedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sale        Sale   @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  store       Store  @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  processedBy User   @relation("SaleReturnProcessedBy", fields: [processedById, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  items   SaleReturnItem[]
+  refunds SaleRefund[]
+
+  @@unique([id, tenantId])
+  @@unique([storeId, returnNumber])
+  @@index([tenantId, saleId, returnedAt])
+  @@index([tenantId, storeId, returnedAt])
+}
+
+model SaleReturnItem {
+  id             String            @id @default(uuid()) @db.Uuid
+  tenantId       String            @db.Uuid
+  saleReturnId   String            @db.Uuid
+  saleItemId     String            @db.Uuid
+  productId      String            @db.Uuid
+  disposition    ReturnDisposition @default(RESTOCK)
+  // Quantity and monetary values are immutable return-time snapshots.
+  quantity       Decimal           @db.Decimal(12, 3)
+  unitPrice      Decimal           @db.Decimal(12, 2)
+  discountAmount Decimal           @default(0) @db.Decimal(12, 2)
+  taxableAmount  Decimal           @default(0) @db.Decimal(12, 2)
+  taxAmount      Decimal           @default(0) @db.Decimal(12, 2)
+  totalAmount    Decimal           @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now())
+
+  saleReturn SaleReturn @relation(fields: [saleReturnId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  saleItem   SaleItem   @relation(fields: [saleItemId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  product    Product    @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  inventoryMovement InventoryMovement?
+
+  @@unique([id, tenantId])
+  @@index([tenantId, saleReturnId])
+  @@index([tenantId, saleItemId])
+  @@index([tenantId, productId])
+}
+
+model SaleRefund {
+  id            String @id @default(uuid()) @db.Uuid
+  tenantId      String @db.Uuid
+  saleId        String @db.Uuid
+  saleReturnId  String @db.Uuid
+  processedById String @db.Uuid
+
+  method    PaymentMethod
+  status    RefundStatus  @default(COMPLETED)
+  amount    Decimal       @db.Decimal(12, 2)
+  reference String?
+  notes     String?
+
+  refundedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sale        Sale       @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  saleReturn  SaleReturn @relation(fields: [saleReturnId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  processedBy User       @relation("SaleRefundProcessedBy", fields: [processedById, tenantId], references: [id, tenantId], onDelete: Restrict)
+  // shift       Shift?     @relation(fields: [shiftId], references: [id])
+  shiftId     String?    @db.Uuid
+  shift       Shift?     @relation(fields: [shiftId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([id, tenantId])
+  @@index([tenantId, saleId, refundedAt])
+  @@index([tenantId, saleReturnId])
+  @@index([tenantId, shiftId, method, status])
+  @@index([tenantId, status, refundedAt])
+}
+
+// ==========================================
+// SYNC LOGS
+// ==========================================
+
+model SyncLog {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  terminalId String @db.Uuid
+
+  entityType String
+  entityId   String
+
+  idempotencyKey String     @unique
+  status         SyncStatus @default(PENDING)
+
+  attempts     Int     @default(0)
+  errorMessage String?
+
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  terminal Terminal @relation(fields: [terminalId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@index([tenantId, status, createdAt])
+  @@index([terminalId, tenantId, createdAt])
+}
+
+// ==========================================
+// FISCAL QUEUE
+// ==========================================
+
+model FiscalQueue {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  saleId   String @db.Uuid
+
+  authority FiscalAuthority
+  status    FiscalStatus    @default(PENDING)
+
+  requestData  Json?
+  responseData Json?
+
+  fiscalNumber String?
+  qrCode       String?
+
+  attempts    Int @default(0)
+  maxAttempts Int @default(10)
+
+  nextRetryAt DateTime?
+  lastError   String?
+
+  submittedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sale   Sale   @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([saleId, authority])
+  @@index([tenantId, status, nextRetryAt])
+  @@index([status, nextRetryAt])
+}
+
+// ==========================================
+// BETTER AUTH IDENTITY
+// ==========================================
+
+// Authentication identities are separate from tenant-specific POS memberships.
+// One AuthUser may have a POS User membership in more than one tenant.
+model AuthUser {
+  id                  String   @id
+  name                String
+  email               String   @unique
+  emailVerified       Boolean  @default(false)
+  image               String?
+  onboardingCompleted Boolean  @default(false)
+  activeTenantId      String?  @db.Uuid
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  sessions AuthSession[]
+  accounts AuthAccount[]
+  posUsers User[]
+
+  @@map("auth_user")
+}
+
+model AuthSession {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+
+  user AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("auth_session")
+}
+
+model AuthAccount {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("auth_account")
+}
+
+model AuthVerification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("auth_verification")
+}
+
+model Supplier {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+
+  name              String
+  code              String?
+  contactPerson     String?
+  email             String?
+  phone             String?
+  address           String?
+  city              String?
+  taxRegistrationNo String?
+  notes             String?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@index([tenantId, name])
+  @@index([tenantId, isActive])
+}
+
+model PurchaseOrder {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  supplierId  String @db.Uuid
+  storeId     String @db.Uuid
+  createdById String @db.Uuid
+
+  orderNumber String
+  status      PurchaseOrderStatus @default(DRAFT)
+
+  subtotal       Decimal @default(0) @db.Decimal(12, 2)
+  discountAmount Decimal @default(0) @db.Decimal(12, 2)
+  totalAmount    Decimal @default(0) @db.Decimal(12, 2)
+
+  orderedAt  DateTime?
+  expectedAt DateTime?
+  notes      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  supplier  Supplier @relation(fields: [supplierId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  store     Store    @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  createdBy User     @relation("PurchaseOrderCreatedBy", fields: [createdById, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  items         PurchaseOrderItem[]
+  goodsReceipts GoodsReceipt[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, orderNumber])
+  @@index([tenantId, status, createdAt])
+  @@index([supplierId, tenantId])
+  @@index([storeId, tenantId, createdAt])
+}
+
+model PurchaseOrderItem {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  purchaseOrderId String @db.Uuid
+  productId       String @db.Uuid
+
+  quantity         Decimal @db.Decimal(12, 3)
+  receivedQuantity Decimal @default(0) @db.Decimal(12, 3)
+
+  unitCost  Decimal @db.Decimal(12, 2)
+  lineTotal Decimal @db.Decimal(12, 2)
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  product       Product       @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  goodsReceiptItems GoodsReceiptItem[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, purchaseOrderId])
+  @@index([tenantId, productId])
+}
+
+model GoodsReceipt {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  purchaseOrderId String @db.Uuid
+  storeId         String @db.Uuid
+  receivedById    String @db.Uuid
+
+  receiptNumber String
+  status        GoodsReceiptStatus @default(POSTED)
+
+  receivedAt DateTime @default(now())
+  notes      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  store         Store         @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  receivedBy    User          @relation("GoodsReceiptReceivedBy", fields: [receivedById, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  items GoodsReceiptItem[]
+
+  @@unique([id, tenantId])
+  @@unique([storeId, receiptNumber])
+  @@index([tenantId, purchaseOrderId, receivedAt])
+  @@index([tenantId, storeId, receivedAt])
+}
+
+model GoodsReceiptItem {
+  id                  String @id @default(uuid()) @db.Uuid
+  tenantId            String @db.Uuid
+  goodsReceiptId      String @db.Uuid
+  purchaseOrderItemId String @db.Uuid
+  productId           String @db.Uuid
+
+  quantity  Decimal @db.Decimal(12, 3)
+  unitCost  Decimal @db.Decimal(12, 2)
+  lineTotal Decimal @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now())
+
+  goodsReceipt GoodsReceipt @relation(fields: [goodsReceiptId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  inventoryMovement InventoryMovement?
+
+  @@unique([id, tenantId])
+  @@unique([goodsReceiptId, purchaseOrderItemId])
+  @@index([tenantId, goodsReceiptId])
+  @@index([tenantId, productId])
+}
