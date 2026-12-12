@@ -4,6 +4,20 @@ import { requirePermission } from "@/lib/auth/authorization";
 import { handlePosRouteError } from "@/lib/api/pos-route-errors";
 import { withTenant } from "@/lib/tenant-configs/tenant-db";
 
+function isAuthorizationError(error: unknown): error is {
+  message: string;
+  code?: string;
+  statusCode: number;
+} {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const candidate = error as Record<string, unknown>;
+
+  return candidate.statusCode === 403 && typeof candidate.message === "string";
+}
+
 export async function GET() {
   try {
     const context = await requirePermission("roles.read");
@@ -69,6 +83,19 @@ export async function GET() {
       })),
     });
   } catch (error) {
+    // Handle authorization errors directly in this route.
+    // This avoids relying on shared error-handler module identity.
+    if (isAuthorizationError(error)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: error.message,
+          code: error.code ?? "POS_ACCESS_DENIED",
+        },
+        { status: 403 },
+      );
+    }
+
     return handlePosRouteError(error);
   }
 }
