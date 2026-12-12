@@ -70,7 +70,20 @@ export async function POST(
   try {
     const { storeId } = await params;
 
-    const body: unknown = await request.json();
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Request body must contain valid JSON.",
+        },
+        { status: 400 },
+      );
+    }
+
     const parsed = createTerminalSchema.safeParse(body);
 
     if (!parsed.success) {
