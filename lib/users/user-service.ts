@@ -363,7 +363,7 @@ export async function createTenantUser(
         },
       });
 
-      return tx.user.create({
+      const user = await tx.user.create({
         data: {
           tenantId: context.tenantId,
           roleId: role.id,
@@ -372,11 +372,25 @@ export async function createTenantUser(
           email,
           phone: input.phone || null,
           status: "ACTIVE",
-          stores: {
-            create: storeIds.map((storeId) => ({
-              tenantId: context.tenantId,
-              storeId,
-            })),
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      await tx.userStore.createMany({
+        data: storeIds.map((storeId) => ({
+          tenantId: context.tenantId,
+          userId: user.id,
+          storeId,
+        })),
+      });
+
+      return tx.user.findUniqueOrThrow({
+        where: {
+          id_tenantId: {
+            id: user.id,
+            tenantId: context.tenantId,
           },
         },
         select: userSelect,
