@@ -15,6 +15,7 @@ type RouteContext = {
 type ParentCategoryRecord = {
   id: string;
   parentId: string | null;
+  isActive: boolean;
 };
 
 const UUID_REGEX =
@@ -127,6 +128,7 @@ export async function PATCH(request: NextRequest, routeContext: RouteContext) {
         select: {
           id: true,
           parentId: true,
+          isActive: true,
         },
       });
 
@@ -134,15 +136,14 @@ export async function PATCH(request: NextRequest, routeContext: RouteContext) {
         throw new CategoryRouteError("Category not found.", 404);
       }
 
-      if (input.parentId !== undefined && input.parentId !== null) {
-        if (input.parentId === categoryId) {
-          throw new CategoryRouteError(
-            "A category cannot be its own parent.",
-            400,
-          );
-        }
+      const targetParentId =
+        input.parentId !== undefined ? input.parentId : existing.parentId;
 
-        let currentParentId: string | null = input.parentId;
+      const resultingIsActive = input.isActive ?? existing.isActive;
+
+      // Validate the complete parent chain and prevent circular hierarchies.
+      if (targetParentId !== null) {
+        let currentParentId: string | null = targetParentId;
         const visited = new Set<string>();
 
         while (currentParentId !== null) {
@@ -168,6 +169,7 @@ export async function PATCH(request: NextRequest, routeContext: RouteContext) {
               select: {
                 id: true,
                 parentId: true,
+                isActive: true,
               },
             });
 
@@ -178,29 +180,31 @@ export async function PATCH(request: NextRequest, routeContext: RouteContext) {
             );
           }
 
+          if (resultingIsActive && !parentCategory.isActive) {
+            throw new CategoryRouteError(
+              "An active category must have an active parent and active ancestors.",
+              400,
+            );
+          }
+
           currentParentId = parentCategory.parentId;
         }
       }
 
-      if (input.isActive === true) {
-        const targetParentId =
-          input.parentId !== undefined ? input.parentId : existing.parentId;
+      // An active child cannot remain under a deactivated parent.
+      if (input.isActive === false) {
+        const activeChildren = await tx.category.count({
+          where: {
+            parentId: categoryId,
+            isActive: true,
+          },
+        });
 
-        if (targetParentId) {
-          const parentCategory = await tx.category.findFirst({
-            where: {
-              id: targetParentId,
-              isActive: true,
-            },
-            select: { id: true },
-          });
-
-          if (!parentCategory) {
-            throw new CategoryRouteError(
-              "An active category must have an active parent.",
-              400,
-            );
-          }
+        if (activeChildren > 0) {
+          throw new CategoryRouteError(
+            "This category cannot be deactivated while it has active child categories. Deactivate or move them first.",
+            409,
+          );
         }
       }
 
