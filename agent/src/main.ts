@@ -29,13 +29,17 @@ import {
 } from "./shared/types";
 
 const AGENT_VERSION = "0.1.0";
-const HEARTBEAT_INTERVAL_MS = 10_000;
-const POLL_INTERVAL_MS = 4_000;
+const HEARTBEAT_INTERVAL_MS = 120_000; // 2 minutes (reduced backend load)
+const MIN_POLL_INTERVAL_MS = 5_000; // 5s when jobs are active
+const MAX_POLL_INTERVAL_MS = 60_000; // 60s when idle
+const DISABLE_CLOUD_POLLING =
+  process.env.POS_AGENT_DISABLE_CLOUD_POLLING === "true";
 
 let lifecycleState: AgentLifecycleState = "STARTING";
 let connectionState: ConnectionState = "UNPAIRED";
 let heartbeatTimer: NodeJS.Timeout | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
+let currentPollIntervalMs = MIN_POLL_INTERVAL_MS;
 let isShuttingDown = false;
 
 let sqliteDb: SqliteDatabase | null = null;
@@ -118,24 +122,56 @@ function handleRevoked(): void {
   sendIpc({ type: "status", payload: getRuntimeInfo() });
 }
 
-async function runBackgroundTick(): Promise<void> {
+async function runBackgroundTick(): Promise<{
+  fetched: number;
+  processed: number;
+}> {
+  let processed = 0;
+
   if (printProcessor) {
     while (true) {
       const report = await printProcessor.processNextPendingJob();
       if (!report) break;
+      processed++;
       captureLatestReceiptFromJob(report.jobId);
       sendIpc({ type: "print_status", payload: report });
     }
   }
 
-  if (!currentCreds) return;
+  if (!currentCreds) return { fetched: 0, processed };
 
   if (offlineSyncService) {
     await offlineSyncService.syncUnsyncedResults(currentCreds);
   }
-  if (pollingService && currentCreds) {
-    await pollingService.pollAndProcessOnce(currentCreds);
+
+  if (!DISABLE_CLOUD_POLLING && pollingService && currentCreds) {
+    const res = await pollingService.pollAndProcessOnce(currentCreds);
+    return {
+      fetched: res.fetched,
+      processed: processed + res.processed,
+    };
   }
+
+  return { fetched: 0, processed };
+}
+
+function scheduleNextPoll(delayMs?: number): void {
+  if (isShuttingDown) return;
+  if (pollTimer) clearTimeout(pollTimer);
+
+  const waitMs = delayMs ?? currentPollIntervalMs;
+  pollTimer = setTimeout(async () => {
+    const { fetched, processed } = await runBackgroundTick();
+    if (fetched > 0 || processed > 0) {
+      currentPollIntervalMs = MIN_POLL_INTERVAL_MS;
+    } else {
+      currentPollIntervalMs = Math.min(
+        MAX_POLL_INTERVAL_MS,
+        currentPollIntervalMs * 2,
+      );
+    }
+    scheduleNextPoll();
+  }, waitMs);
 }
 
 async function handleCommand(rawLine: string): Promise<void> {
@@ -283,6 +319,8 @@ async function handleCommand(rawLine: string): Promise<void> {
             payload: { success: true, message: "Paired successfully", runtime },
           });
           sendIpc({ type: "status", payload: runtime });
+          currentPollIntervalMs = MIN_POLL_INTERVAL_MS;
+          scheduleNextPoll(1_000);
         } catch (err) {
           sendIpc({
             type: "pair_result",
@@ -337,7 +375,7 @@ async function shutdown(reason: string): Promise<void> {
   });
 
   if (heartbeatTimer) clearInterval(heartbeatTimer);
-  if (pollTimer) clearInterval(pollTimer);
+  if (pollTimer) clearTimeout(pollTimer);
   await localBridge?.stop();
   sqliteDb?.close();
 
@@ -356,6 +394,7 @@ async function bootstrap(): Promise<void> {
     pid: process.pid,
     platform: process.platform,
     arch: process.arch,
+    cloudPollingEnabled: !DISABLE_CLOUD_POLLING,
   });
 
   sqliteDb = new SqliteDatabase();
@@ -438,7 +477,8 @@ async function bootstrap(): Promise<void> {
     },
   });
 
-  void runBackgroundTick();
+  await runBackgroundTick();
+  scheduleNextPoll();
 
   heartbeatTimer = setInterval(() => {
     if (currentCreds && heartbeatService && localQueue && printerManager) {
@@ -450,10 +490,6 @@ async function bootstrap(): Promise<void> {
     }
     sendIpc({ type: "heartbeat", payload: getRuntimeInfo() });
   }, HEARTBEAT_INTERVAL_MS);
-
-  pollTimer = setInterval(() => {
-    void runBackgroundTick();
-  }, POLL_INTERVAL_MS);
 }
 
 void bootstrap();
