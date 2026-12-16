@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import readline from "node:readline";
 import { AgentManager } from "./agent/agent-manager.js";
 import { loadAgentConfig, StructuredLogger } from "./config/settings.js";
