@@ -23,6 +23,44 @@ async function main(): Promise<void> {
 
   await manager.start();
 
+  if (command === "pair") {
+    const code = args[1] ?? "";
+    const paired = await manager.pairAgent(code);
+    process.stdout.write(
+      `${JSON.stringify({
+        paired: true,
+        deviceId: paired.deviceId,
+        tenantId: paired.tenantId,
+        storeId: paired.storeId,
+        terminalId: paired.terminalId,
+        pairedAt: paired.pairedAt,
+      })}\n`,
+    );
+    await manager.stop("pair_complete");
+    return;
+  }
+
+  if (command === "unpair") {
+    manager.unpairAgent();
+    process.stdout.write(
+      `${JSON.stringify({ unpaired: true, status: manager.getStatusSnapshot() })}\n`,
+    );
+    await manager.stop("unpair_complete");
+    return;
+  }
+
+  if (command === "sync-once") {
+    const syncResult = await manager.syncOnce();
+    process.stdout.write(
+      `${JSON.stringify({
+        syncResult,
+        status: manager.getStatusSnapshot(),
+      })}\n`,
+    );
+    await manager.stop("sync_once_complete");
+    return;
+  }
+
   if (command === "enqueue-test") {
     const jobId = args[1] ?? `job-${Date.now()}`;
     const samplePayload: AgentJobPayload = {
@@ -113,6 +151,7 @@ async function main(): Promise<void> {
         const msg = JSON.parse(trimmed) as {
           id?: string;
           command?: string;
+          pairingCode?: string;
           deviceId?: string;
           includeMock?: boolean;
           note?: string;
@@ -128,6 +167,33 @@ async function main(): Promise<void> {
               id: msg.id ?? null,
               type: "status",
               payload: manager.getStatusSnapshot(),
+            })}\n`,
+          );
+        } else if (msg.command === "pair_agent" && msg.pairingCode) {
+          const paired = await manager.pairAgent(msg.pairingCode);
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "paired",
+              payload: paired,
+            })}\n`,
+          );
+        } else if (msg.command === "unpair_agent") {
+          manager.unpairAgent();
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "unpaired",
+              payload: manager.getStatusSnapshot(),
+            })}\n`,
+          );
+        } else if (msg.command === "sync_once") {
+          const syncRes = await manager.syncOnce();
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "sync_once",
+              payload: syncRes,
             })}\n`,
           );
         } else if (msg.command === "discover_devices") {

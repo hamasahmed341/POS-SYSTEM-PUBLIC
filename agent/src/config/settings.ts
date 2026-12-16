@@ -5,8 +5,9 @@ import {
   AGENT_NAME,
   AGENT_VERSION,
   DATA_DIRECTORY_NAME,
-  DEFAULT_HEARTBEAT_INTERVAL_MS,
-  DEFAULT_POLL_INTERVAL_MS,
+  DEFAULT_ACTIVE_POLL_INTERVAL_MS,
+  DEFAULT_IDLE_HEARTBEAT_INTERVAL_MS,
+  DEFAULT_IDLE_POLL_INTERVAL_MS,
   LOG_DIRECTORY_NAME,
 } from "../shared/constants.js";
 import type {
@@ -57,19 +58,30 @@ export function loadAgentConfig(): AgentRuntimeConfig {
   const backendBaseUrl =
     backendUrlRaw && backendUrlRaw.length > 0 ? backendUrlRaw : null;
 
+  const heartbeatIntervalMs = parsePositiveInt(
+    process.env.POS_AGENT_IDLE_HEARTBEAT_MS ??
+      process.env.POS_AGENT_HEARTBEAT_MS,
+    DEFAULT_IDLE_HEARTBEAT_INTERVAL_MS,
+  );
+
+  const idlePollIntervalMs = parsePositiveInt(
+    process.env.POS_AGENT_IDLE_POLL_MS ?? process.env.POS_AGENT_POLL_MS,
+    DEFAULT_IDLE_POLL_INTERVAL_MS,
+  );
+
+  const activePollIntervalMs = parsePositiveInt(
+    process.env.POS_AGENT_ACTIVE_POLL_MS,
+    DEFAULT_ACTIVE_POLL_INTERVAL_MS,
+  );
+
   return {
     agentVersion: AGENT_VERSION,
     dataDir,
     logDir,
     backendBaseUrl,
-    heartbeatIntervalMs: parsePositiveInt(
-      process.env.POS_AGENT_HEARTBEAT_MS,
-      DEFAULT_HEARTBEAT_INTERVAL_MS,
-    ),
-    pollIntervalMs: parsePositiveInt(
-      process.env.POS_AGENT_POLL_MS,
-      DEFAULT_POLL_INTERVAL_MS,
-    ),
+    heartbeatIntervalMs,
+    idlePollIntervalMs,
+    activePollIntervalMs,
     autostartEnabled: process.env.POS_AGENT_AUTOSTART !== "false",
   };
 }

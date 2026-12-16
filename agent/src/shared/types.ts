@@ -14,9 +14,19 @@ export type LocalJobStatus =
 
 export type AgentJobType = "PRINT_RECEIPT" | "OPEN_CASH_DRAWER" | "TEST_PRINT";
 
-export type DeviceConnectionType = "USB" | "SERIAL" | "NETWORK" | "OS_QUEUE" | "MOCK";
+export type DeviceConnectionType =
+  | "USB"
+  | "SERIAL"
+  | "NETWORK"
+  | "OS_QUEUE"
+  | "MOCK";
 
-export type PrinterProtocolType = "ESCPOS" | "OS_SPOOLER" | "RAW_TCP" | "MOCK" | "UNKNOWN";
+export type PrinterProtocolType =
+  | "ESCPOS"
+  | "OS_SPOOLER"
+  | "RAW_TCP"
+  | "MOCK"
+  | "UNKNOWN";
 
 export type ReceiptPaperWidthMm = 58 | 80;
 
@@ -82,6 +92,9 @@ export interface AgentJobPayload {
   type: AgentJobType;
   terminalId?: string;
   paperWidthMm?: ReceiptPaperWidthMm;
+  drawerPin?: 2 | 5;
+  pulseOnMs?: number;
+  pulseOffMs?: number;
   receipt?: ReceiptPayloadData;
   createdAt?: string;
   [key: string]: unknown;
@@ -120,13 +133,53 @@ export interface QueueCounts {
   uncertain: number;
 }
 
+export interface AgentCredentialsRecord {
+  deviceId: string;
+  agentToken: string;
+  tenantId: string;
+  storeId: string;
+  terminalId: string;
+  pairedAt: string;
+}
+
+export interface RegisterAgentRequest {
+  pairingCode: string;
+  agentName: string;
+  agentVersion: string;
+  platform: string;
+  hostname: string;
+}
+
+export interface RegisterAgentResponse {
+  deviceId: string;
+  agentToken: string;
+  tenantId: string;
+  storeId: string;
+  terminalId: string;
+  pairedAt?: string;
+}
+
+export interface BackendPolledJob {
+  jobId: string;
+  type: AgentJobType;
+  terminalId?: string;
+  paperWidthMm?: ReceiptPaperWidthMm;
+  drawerPin?: 2 | 5;
+  pulseOnMs?: number;
+  pulseOffMs?: number;
+  receipt?: ReceiptPayloadData;
+  createdAt?: string;
+  payload?: AgentJobPayload;
+}
+
 export interface AgentRuntimeConfig {
   agentVersion: string;
   dataDir: string;
   logDir: string;
   backendBaseUrl: string | null;
   heartbeatIntervalMs: number;
-  pollIntervalMs: number;
+  idlePollIntervalMs: number;
+  activePollIntervalMs: number;
   autostartEnabled: boolean;
 }
 
@@ -137,6 +190,7 @@ export interface AgentStatusSnapshot {
   startedAt: string;
   connectionStatus: AgentConnectionStatus;
   paired: boolean;
+  deviceId: string | null;
   storeId: string | null;
   terminalId: string | null;
   selectedPrinterId: string | null;
@@ -144,6 +198,8 @@ export interface AgentStatusSnapshot {
   pendingJobsCount: number;
   failedJobsCount: number;
   uncertainJobsCount: number;
+  lastHeartbeatAt: string | null;
+  lastPollAt: string | null;
 }
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
