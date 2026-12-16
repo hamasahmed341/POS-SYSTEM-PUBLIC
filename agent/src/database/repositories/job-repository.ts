@@ -328,12 +328,25 @@ export class JobRepository {
       )
       .all() as Array<{ status: LocalQueueJobRecord["status"]; count: number }>;
 
+    let pendingSyncReports = 0;
+    try {
+      const syncRow = this.db
+        .prepare(
+          "SELECT COUNT(*) as count FROM pending_sync_reports WHERE status = 'PENDING'",
+        )
+        .get() as { count: number } | undefined;
+      pendingSyncReports = syncRow?.count ?? 0;
+    } catch {
+      pendingSyncReports = 0;
+    }
+
     const counts: QueueCounts = {
       received: 0,
       processing: 0,
       completed: 0,
       failed: 0,
       uncertain: 0,
+      pendingSyncReports,
     };
 
     for (const row of rows) {

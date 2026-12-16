@@ -1,6 +1,5 @@
 export type AgentConnectionStatus =
   | "UNPAIRED"
-  | "CONNECTING"
   | "ONLINE"
   | "OFFLINE"
   | "DEGRADED";
@@ -29,6 +28,10 @@ export type PrinterProtocolType =
   | "UNKNOWN";
 
 export type ReceiptPaperWidthMm = 58 | 80;
+
+export type SyncReportEventType = "ACKNOWLEDGE" | "START" | "COMPLETE" | "FAIL";
+
+export type SyncReportStatus = "PENDING" | "SYNCED" | "DEAD_LETTER";
 
 export interface PrinterCapabilities {
   protocol: PrinterProtocolType;
@@ -87,17 +90,35 @@ export interface ReceiptPayloadData {
   qrValue?: string;
 }
 
+export interface CashDrawerJobConfig {
+  pin?: 2 | 5;
+  onTimeMs?: number;
+  offTimeMs?: number;
+}
+
 export interface AgentJobPayload {
   jobId: string;
   type: AgentJobType;
   terminalId?: string;
+  storeId?: string;
   paperWidthMm?: ReceiptPaperWidthMm;
-  drawerPin?: 2 | 5;
-  pulseOnMs?: number;
-  pulseOffMs?: number;
   receipt?: ReceiptPayloadData;
+  drawer?: CashDrawerJobConfig;
   createdAt?: string;
   [key: string]: unknown;
+}
+
+export interface BackendPolledJob {
+  id?: string;
+  jobId?: string;
+  type: AgentJobType;
+  terminalId?: string;
+  storeId?: string;
+  payload?: Partial<AgentJobPayload>;
+  paperWidthMm?: ReceiptPaperWidthMm;
+  receipt?: ReceiptPayloadData;
+  drawer?: CashDrawerJobConfig;
+  createdAt?: string;
 }
 
 export interface PrintExecutionResult {
@@ -125,17 +146,43 @@ export interface LocalQueueJobRecord {
   updatedAt: string;
 }
 
+export interface PendingSyncReportRecord {
+  id: number;
+  jobId: string;
+  eventType: SyncReportEventType;
+  payloadJson: string;
+  status: SyncReportStatus;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  syncedAt: string | null;
+}
+
+export interface LocalJobHistoryEntry {
+  id: number;
+  jobId: string;
+  jobType: string;
+  source: string;
+  status: LocalJobStatus | string;
+  attempts: number;
+  syncStatus: string;
+  detail: string | null;
+  recordedAt: string;
+}
+
 export interface QueueCounts {
   received: number;
   processing: number;
   completed: number;
   failed: number;
   uncertain: number;
+  pendingSyncReports: number;
 }
 
 export interface AgentCredentialsRecord {
   deviceId: string;
   agentToken: string;
+  bridgeToken?: string;
   tenantId: string;
   storeId: string;
   terminalId: string;
@@ -151,25 +198,26 @@ export interface RegisterAgentRequest {
 }
 
 export interface RegisterAgentResponse {
-  deviceId: string;
-  agentToken: string;
+  deviceId?: string;
+  id?: string;
+  agentToken?: string;
+  token?: string;
+  bridgeToken?: string;
   tenantId: string;
   storeId: string;
   terminalId: string;
   pairedAt?: string;
 }
 
-export interface BackendPolledJob {
-  jobId: string;
-  type: AgentJobType;
-  terminalId?: string;
-  paperWidthMm?: ReceiptPaperWidthMm;
-  drawerPin?: 2 | 5;
-  pulseOnMs?: number;
-  pulseOffMs?: number;
-  receipt?: ReceiptPayloadData;
-  createdAt?: string;
-  payload?: AgentJobPayload;
+export interface LocalBridgeConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  authToken: string | null;
+  allowedOrigins: string[];
+  maxPayloadBytes: number;
+  rateLimitWindowMs: number;
+  rateLimitMaxRequests: number;
 }
 
 export interface AgentRuntimeConfig {
@@ -177,10 +225,11 @@ export interface AgentRuntimeConfig {
   dataDir: string;
   logDir: string;
   backendBaseUrl: string | null;
-  heartbeatIntervalMs: number;
+  idleHeartbeatIntervalMs: number;
   idlePollIntervalMs: number;
   activePollIntervalMs: number;
   autostartEnabled: boolean;
+  bridge: LocalBridgeConfig;
 }
 
 export interface AgentStatusSnapshot {
@@ -189,8 +238,11 @@ export interface AgentStatusSnapshot {
   pid: number;
   startedAt: string;
   connectionStatus: AgentConnectionStatus;
+  lastConnectionChangeAt: string;
+  lastOnlineAt: string | null;
+  lastError: string | null;
   paired: boolean;
-  deviceId: string | null;
+  tenantId: string | null;
   storeId: string | null;
   terminalId: string | null;
   selectedPrinterId: string | null;
@@ -198,8 +250,8 @@ export interface AgentStatusSnapshot {
   pendingJobsCount: number;
   failedJobsCount: number;
   uncertainJobsCount: number;
-  lastHeartbeatAt: string | null;
-  lastPollAt: string | null;
+  pendingSyncReportsCount: number;
+  bridgeListening: boolean;
 }
 
 export type LogLevel = "debug" | "info" | "warn" | "error";

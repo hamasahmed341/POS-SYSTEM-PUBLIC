@@ -8,6 +8,7 @@
     "build:node": "tsc -p tsconfig.json",
     "start:node": "node dist/main.js",
     "typecheck": "tsc --noEmit",
+    "test": "npm run build:node && rm -rf dist-tests && npx tsc tests/*.test.ts --rootDir . --outDir dist-tests --module NodeNext --moduleResolution NodeNext --target ES2022 --esModuleInterop --skipLibCheck && node --test dist-tests/tests/*.test.js",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },
@@ -17,7 +18,7 @@
     "@tauri-apps/plugin-shell": "^2.0.0",
     "better-sqlite3": "^11.7.0",
     "serialport": "^13.0.0",
-    "usb": "^2.15.0"
+    "usb": "^2.19.2"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",

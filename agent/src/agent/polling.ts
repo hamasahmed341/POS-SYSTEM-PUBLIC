@@ -1,172 +1,129 @@
 import type { AgentJobsApi } from "../api/jobs.js";
 import { StructuredLogger } from "../config/settings.js";
 import type { LocalQueueService } from "../queue/local-queue.js";
-import type { AgentJobPayload, BackendPolledJob } from "../shared/types.js";
+import type { JobProcessor } from "../queue/job-processor.js";
+import type { AgentJobPayload } from "../shared/types.js";
 
-export type ProcessNextQueueJobFn = () => Promise<boolean>;
+export interface PollingLoopConfig {
+  idlePollIntervalMs: number;
+  activePollIntervalMs: number;
+}
 
 export class AgentPollingService {
   private readonly logger: StructuredLogger;
   private timer: NodeJS.Timeout | null = null;
-  private lastPollAt: string | null = null;
-  private inFlight = false;
   private running = false;
-  private currentIntervalMs = 0;
+  private tickInFlight = false;
 
   constructor(
-    private readonly jobsApi: AgentJobsApi | null,
     private readonly queue: LocalQueueService,
-    private readonly getCredentials: () => {
-      agentToken: string;
-      terminalId: string;
-    } | null,
-    private readonly processNextQueueJob: ProcessNextQueueJobFn,
-    private readonly onSyncError: (err: unknown) => void,
-    private readonly idleIntervalMs: number,
-    private readonly activeIntervalMs: number,
+    private readonly processor: JobProcessor,
+    private readonly jobsApi: AgentJobsApi | null,
+    private readonly getAgentToken: () => string | null,
+    private readonly isPaired: () => boolean,
+    private readonly isBackendOnline: () => boolean,
+    private readonly onBackendSuccess: () => void,
+    private readonly onBackendFailure: (reason: string, err: unknown) => void,
+    private readonly config: PollingLoopConfig,
     logDir: string,
   ) {
     this.logger = new StructuredLogger(logDir, "AgentPolling");
-    this.currentIntervalMs = idleIntervalMs;
   }
 
-  public getLastPollAt(): string | null {
-    return this.lastPollAt;
-  }
-
-  private hasPendingWork(): boolean {
+  private computeNextDelayMs(): number {
     const counts = this.queue.getCounts();
-    return counts.received > 0 || counts.processing > 0;
+    const hasLocalWork =
+      counts.received > 0 ||
+      counts.processing > 0 ||
+      counts.pendingSyncReports > 0;
+    return hasLocalWork
+      ? this.config.activePollIntervalMs
+      : this.config.idlePollIntervalMs;
   }
 
   private scheduleNext(delayMs: number): void {
+    if (!this.running) return;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (!this.running) return;
-
-    this.currentIntervalMs = delayMs;
     this.timer = setTimeout(() => {
-      void this.runCycleAndReschedule();
+      void this.runTick();
     }, delayMs);
     this.timer.unref();
   }
 
-  private normalizeJobPayload(raw: BackendPolledJob): AgentJobPayload {
-    const base =
-      raw.payload && typeof raw.payload === "object" ? raw.payload : raw;
-    return {
-      ...base,
-      jobId: base.jobId ?? raw.jobId,
-      type: base.type ?? raw.type,
-      terminalId: base.terminalId ?? raw.terminalId,
-      paperWidthMm: base.paperWidthMm ?? raw.paperWidthMm,
-      drawerPin: base.drawerPin ?? raw.drawerPin,
-      pulseOnMs: base.pulseOnMs ?? raw.pulseOnMs,
-      pulseOffMs: base.pulseOffMs ?? raw.pulseOffMs,
-      receipt: base.receipt ?? raw.receipt,
-      createdAt: base.createdAt ?? raw.createdAt ?? new Date().toISOString(),
-    };
-  }
-
-  public async pollAndDrainOnce(options?: {
-    skipRemotePoll?: boolean;
-  }): Promise<number> {
-    if (this.inFlight) {
-      return 0;
+  public async runTick(): Promise<void> {
+    if (this.tickInFlight) {
+      return;
     }
-
-    this.inFlight = true;
-    let importedCount = 0;
+    this.tickInFlight = true;
 
     try {
-      const creds = this.getCredentials();
-      if (!options?.skipRemotePoll && this.jobsApi && creds) {
+      // 1. Always process locally persisted jobs even when offline
+      await this.processor.drainLocalQueue();
+
+      // 2. If paired and backend API is configured, attempt cloud poll + pending sync replay
+      const token = this.getAgentToken();
+      if (this.isPaired() && this.jobsApi && token) {
+        const currentlyOnline = this.isBackendOnline();
         try {
-          const polled = await this.jobsApi.pollJobs(creds.agentToken, 10);
-          this.lastPollAt = new Date().toISOString();
+          const polledJobs = await this.jobsApi.pollJobs(token, 10);
+          this.onBackendSuccess();
 
-          for (const item of polled) {
-            const payload = this.normalizeJobPayload(item);
-            if (!payload.jobId || !payload.type) {
-              this.logger.warn("Skipping malformed job polled from backend", {
-                item,
-              });
-              continue;
-            }
+          for (const polled of polledJobs) {
+            const jobId = polled.jobId ?? polled.id;
+            if (!jobId) continue;
 
-            // Persist durably in SQLite before acknowledging receipt to backend
-            this.queue.enqueueJob(payload);
-            importedCount += 1;
+            const normalizedPayload: AgentJobPayload = {
+              ...(polled.payload ?? {}),
+              jobId,
+              type: polled.type,
+              ...(polled.terminalId ? { terminalId: polled.terminalId } : {}),
+              ...(polled.storeId ? { storeId: polled.storeId } : {}),
+              ...(polled.paperWidthMm
+                ? { paperWidthMm: polled.paperWidthMm }
+                : {}),
+              ...(polled.receipt ? { receipt: polled.receipt } : {}),
+              ...(polled.drawer ? { drawer: polled.drawer } : {}),
+              createdAt:
+                polled.createdAt ??
+                polled.payload?.createdAt ??
+                new Date().toISOString(),
+            };
 
-            try {
-              await this.jobsApi.acknowledgeJob(
-                creds.agentToken,
-                payload.jobId,
-              );
-            } catch (ackErr) {
-              this.logger.warn(
-                "Failed acknowledging job to backend; local queue retains job",
-                {
-                  jobId: payload.jobId,
-                  error:
-                    ackErr instanceof Error ? ackErr.message : String(ackErr),
-                },
-              );
-            }
+            this.queue.enqueueJob(normalizedPayload, "CLOUD_POLL");
+            await this.processor.dispatchOrQueueReport(jobId, "ACKNOWLEDGE", {
+              jobId,
+              acknowledgedAt: new Date().toISOString(),
+            });
           }
-        } catch (pollErr) {
-          this.onSyncError(pollErr);
+
+          await this.processor.drainLocalQueue();
+          await this.processor.replayPendingSyncReports();
+        } catch (err) {
+          const hasPendingReports = this.queue.getPendingSyncReportsCount() > 0;
+          this.onBackendFailure("cloud_poll_or_sync", err);
+          this.logger.debug(
+            "Backend poll skipped/failed; continuing local offline processing",
+            {
+              wasOnline: currentlyOnline,
+              hasPendingReports,
+              error: err instanceof Error ? err.message : String(err),
+            },
+          );
         }
       }
-
-      // Drain eligible jobs in local queue
-      while (true) {
-        const worked = await this.processNextQueueJob();
-        if (!worked) break;
-      }
-
-      return importedCount;
     } finally {
-      this.inFlight = false;
+      this.tickInFlight = false;
+      this.scheduleNext(this.computeNextDelayMs());
     }
   }
 
-  private async runCycleAndReschedule(): Promise<void> {
-    if (!this.running) return;
-
-    const hadLocalWorkBefore = this.hasPendingWork();
-    const imported = await this.pollAndDrainOnce({
-      // When idle and no local queue items exist, only check remote cloud on the idle schedule
-      skipRemotePoll:
-        !hadLocalWorkBefore && this.currentIntervalMs < this.idleIntervalMs,
-    });
-
-    const hasRemainingWork = this.hasPendingWork() || imported > 0;
-    const nextDelay = hasRemainingWork
-      ? this.activeIntervalMs
-      : this.idleIntervalMs;
-    this.scheduleNext(nextDelay);
-  }
-
-  public start(idleIntervalMs?: number, activeIntervalMs?: number): void {
+  public start(): void {
     this.stop();
     this.running = true;
-    const effectiveIdle = idleIntervalMs ?? this.idleIntervalMs;
-    const effectiveActive = activeIntervalMs ?? this.activeIntervalMs;
-
-    // On startup, drain any existing local queue items first without forcing a cloud hit if idle
-    const hadLocalWork = this.hasPendingWork();
-    void (async () => {
-      if (hadLocalWork) {
-        await this.pollAndDrainOnce({ skipRemotePoll: true });
-      }
-      const initialDelay = this.hasPendingWork()
-        ? effectiveActive
-        : effectiveIdle;
-      this.scheduleNext(initialDelay);
-    })();
+    this.scheduleNext(100);
   }
 
   public stop(): void {

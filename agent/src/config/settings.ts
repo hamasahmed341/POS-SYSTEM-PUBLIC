@@ -4,11 +4,16 @@ import path from "node:path";
 import {
   AGENT_NAME,
   AGENT_VERSION,
+  BRIDGE_RATE_LIMIT_MAX_REQUESTS,
+  BRIDGE_RATE_LIMIT_WINDOW_MS,
   DATA_DIRECTORY_NAME,
   DEFAULT_ACTIVE_POLL_INTERVAL_MS,
+  DEFAULT_BRIDGE_HOST,
+  DEFAULT_BRIDGE_PORT,
   DEFAULT_IDLE_HEARTBEAT_INTERVAL_MS,
   DEFAULT_IDLE_POLL_INTERVAL_MS,
   LOG_DIRECTORY_NAME,
+  MAX_JOB_PAYLOAD_BYTES,
 } from "../shared/constants.js";
 import type {
   AgentRuntimeConfig,
@@ -16,25 +21,16 @@ import type {
   StructuredLogEntry,
 } from "../shared/types.js";
 
-function resolveBaseAppDir(): string {
-  if (
-    process.env.POS_AGENT_DATA_DIR &&
-    process.env.POS_AGENT_DATA_DIR.trim().length > 0
-  ) {
-    return path.resolve(process.env.POS_AGENT_DATA_DIR.trim());
-  }
-
+function getDefaultBaseDir(): string {
   const home = os.homedir();
   if (process.platform === "win32") {
     const localAppData =
       process.env.LOCALAPPDATA || path.join(home, "AppData", "Local");
     return path.join(localAppData, AGENT_NAME);
   }
-
   if (process.platform === "darwin") {
     return path.join(home, "Library", "Application Support", AGENT_NAME);
   }
-
   const xdgData =
     process.env.XDG_DATA_HOME || path.join(home, ".local", "share");
   return path.join(xdgData, AGENT_NAME);
@@ -46,43 +42,87 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parseBoolean(raw: string | undefined, fallback: boolean): boolean {
+  if (!raw) return fallback;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "true" || normalized === "1" || normalized === "yes")
+    return true;
+  if (normalized === "false" || normalized === "0" || normalized === "no")
+    return false;
+  return fallback;
+}
+
+function parseOriginList(raw: string | undefined): string[] {
+  if (!raw || !raw.trim()) {
+    return ["http://localhost:3000", "http://127.0.0.1:3000"];
+  }
+  return raw
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+}
+
 export function loadAgentConfig(): AgentRuntimeConfig {
-  const baseDir = resolveBaseAppDir();
+  const customBaseDir = process.env.POS_AGENT_DATA_DIR?.trim();
+  const baseDir =
+    customBaseDir && customBaseDir.length > 0
+      ? customBaseDir
+      : getDefaultBaseDir();
+
   const dataDir = path.join(baseDir, DATA_DIRECTORY_NAME);
   const logDir = path.join(baseDir, LOG_DIRECTORY_NAME);
-
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.mkdirSync(logDir, { recursive: true });
 
   const backendUrlRaw = process.env.POS_BACKEND_URL?.trim();
   const backendBaseUrl =
     backendUrlRaw && backendUrlRaw.length > 0 ? backendUrlRaw : null;
 
-  const heartbeatIntervalMs = parsePositiveInt(
+  const idleHeartbeatIntervalMs = parsePositiveInt(
     process.env.POS_AGENT_IDLE_HEARTBEAT_MS ??
       process.env.POS_AGENT_HEARTBEAT_MS,
     DEFAULT_IDLE_HEARTBEAT_INTERVAL_MS,
   );
-
   const idlePollIntervalMs = parsePositiveInt(
     process.env.POS_AGENT_IDLE_POLL_MS ?? process.env.POS_AGENT_POLL_MS,
     DEFAULT_IDLE_POLL_INTERVAL_MS,
   );
-
   const activePollIntervalMs = parsePositiveInt(
     process.env.POS_AGENT_ACTIVE_POLL_MS,
     DEFAULT_ACTIVE_POLL_INTERVAL_MS,
   );
+
+  const autostartEnabled = parseBoolean(process.env.POS_AGENT_AUTOSTART, true);
+
+  const bridgeTokenRaw = process.env.POS_AGENT_BRIDGE_TOKEN?.trim();
+  const bridgePort = parsePositiveInt(
+    process.env.POS_AGENT_BRIDGE_PORT,
+    DEFAULT_BRIDGE_PORT,
+  );
+  const bridgeEnabled = parseBoolean(
+    process.env.POS_AGENT_BRIDGE_ENABLED,
+    true,
+  );
+  const allowedOrigins = parseOriginList(process.env.POS_AGENT_ALLOWED_ORIGINS);
 
   return {
     agentVersion: AGENT_VERSION,
     dataDir,
     logDir,
     backendBaseUrl,
-    heartbeatIntervalMs,
+    idleHeartbeatIntervalMs,
     idlePollIntervalMs,
     activePollIntervalMs,
-    autostartEnabled: process.env.POS_AGENT_AUTOSTART !== "false",
+    autostartEnabled,
+    bridge: {
+      enabled: bridgeEnabled,
+      host: DEFAULT_BRIDGE_HOST,
+      port: bridgePort,
+      authToken:
+        bridgeTokenRaw && bridgeTokenRaw.length > 0 ? bridgeTokenRaw : null,
+      allowedOrigins,
+      maxPayloadBytes: MAX_JOB_PAYLOAD_BYTES,
+      rateLimitWindowMs: BRIDGE_RATE_LIMIT_WINDOW_MS,
+      rateLimitMaxRequests: BRIDGE_RATE_LIMIT_MAX_REQUESTS,
+    },
   };
 }
 
@@ -93,11 +133,11 @@ export class StructuredLogger {
     logDir: string,
     private readonly component: string,
   ) {
-    const day = new Date().toISOString().slice(0, 10);
-    this.logFilePath = path.join(logDir, `${AGENT_NAME}-${day}.log`);
+    fs.mkdirSync(logDir, { recursive: true });
+    this.logFilePath = path.join(logDir, `${AGENT_NAME}.jsonl`);
   }
 
-  public log(
+  private write(
     level: LogLevel,
     message: string,
     context?: Record<string, unknown>,
@@ -109,34 +149,34 @@ export class StructuredLogger {
       message,
       ...(context ? { context } : {}),
     };
-
-    const serialized = JSON.stringify(entry);
-    if (level === "error") {
-      process.stderr.write(`${serialized}\n`);
-    } else {
-      process.stdout.write(`${serialized}\n`);
-    }
+    const serialized = `${JSON.stringify(entry)}\n`;
 
     try {
-      fs.appendFileSync(this.logFilePath, `${serialized}\n`, "utf8");
+      fs.appendFileSync(this.logFilePath, serialized, "utf8");
     } catch {
-      // Avoid throwing from logger if file system write fails
+      // Avoid throwing from logger
+    }
+
+    if (level === "error") {
+      process.stderr.write(serialized);
+    } else {
+      process.stdout.write(serialized);
     }
   }
 
   public debug(message: string, context?: Record<string, unknown>): void {
-    this.log("debug", message, context);
+    this.write("debug", message, context);
   }
 
   public info(message: string, context?: Record<string, unknown>): void {
-    this.log("info", message, context);
+    this.write("info", message, context);
   }
 
   public warn(message: string, context?: Record<string, unknown>): void {
-    this.log("warn", message, context);
+    this.write("warn", message, context);
   }
 
   public error(message: string, context?: Record<string, unknown>): void {
-    this.log("error", message, context);
+    this.write("error", message, context);
   }
 }
