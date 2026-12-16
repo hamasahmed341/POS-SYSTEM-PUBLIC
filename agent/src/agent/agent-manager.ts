@@ -1,10 +1,13 @@
 import { loadAgentConfig, StructuredLogger } from "../config/settings.js";
+import { DeviceDiscoveryService } from "../devices/discovery/device-discovery-service.js";
 import { LocalQueueService } from "../queue/local-queue.js";
 import { AGENT_NAME } from "../shared/constants.js";
 import type {
   AgentConnectionStatus,
   AgentRuntimeConfig,
   AgentStatusSnapshot,
+  DiscoveredDevice,
+  TestPrintResult,
 } from "../shared/types.js";
 
 export class AgentManager {
@@ -12,6 +15,7 @@ export class AgentManager {
   private readonly logger: StructuredLogger;
   private readonly startedAt: string;
   private readonly queue: LocalQueueService;
+  private readonly discovery: DeviceDiscoveryService;
   private status: AgentConnectionStatus = "UNPAIRED";
   private running = false;
 
@@ -20,6 +24,7 @@ export class AgentManager {
     this.logger = new StructuredLogger(this.config.logDir, "AgentManager");
     this.startedAt = new Date().toISOString();
     this.queue = new LocalQueueService(this.config.dataDir, this.config.logDir);
+    this.discovery = new DeviceDiscoveryService(this.queue.getDatabase(), this.config.logDir);
   }
 
   public async start(): Promise<void> {
@@ -30,6 +35,7 @@ export class AgentManager {
 
     this.running = true;
     const recoveredCount = this.queue.recoverOnStartup();
+    await this.discovery.discoverAll(true);
     this.status = this.config.backendBaseUrl ? "CONNECTING" : "UNPAIRED";
 
     this.logger.info("POS Hardware Agent starting", {
@@ -40,6 +46,8 @@ export class AgentManager {
       dataDir: this.config.dataDir,
       hasBackendUrl: Boolean(this.config.backendBaseUrl),
       recoveredUncertainJobs: recoveredCount,
+      discoveredDevicesCount: this.discovery.getDiscoveredDevices().length,
+      selectedPrinterId: this.discovery.getSelectedPrinterId(),
       status: this.status,
     });
   }
@@ -61,8 +69,25 @@ export class AgentManager {
     return this.queue;
   }
 
+  public getDiscoveryService(): DeviceDiscoveryService {
+    return this.discovery;
+  }
+
+  public async discoverDevices(includeMock = true): Promise<DiscoveredDevice[]> {
+    return this.discovery.discoverAll(includeMock);
+  }
+
+  public selectPrinter(deviceId: string): DiscoveredDevice {
+    return this.discovery.selectPrinter(deviceId);
+  }
+
+  public async runTestPrint(deviceId?: string, note?: string): Promise<TestPrintResult> {
+    return this.discovery.runTestPrint(deviceId, note);
+  }
+
   public getStatusSnapshot(): AgentStatusSnapshot {
     const counts = this.queue.getCounts();
+    const discovered = this.discovery.getDiscoveredDevices();
     return {
       agentName: AGENT_NAME,
       agentVersion: this.config.agentVersion,
@@ -72,6 +97,8 @@ export class AgentManager {
       paired: false,
       storeId: null,
       terminalId: null,
+      selectedPrinterId: this.discovery.getSelectedPrinterId(),
+      discoveredDevicesCount: discovered.length,
       pendingJobsCount: counts.received + counts.processing,
       failedJobsCount: counts.failed,
       uncertainJobsCount: counts.uncertain,

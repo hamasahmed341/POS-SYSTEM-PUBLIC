@@ -1,3 +1,4 @@
+import type Database from "better-sqlite3";
 import { StructuredLogger } from "../config/settings.js";
 import {
   openSqliteDatabase,
@@ -19,6 +20,10 @@ export class LocalQueueService {
     this.logger = new StructuredLogger(logDir, "LocalQueue");
     this.sqlite = openSqliteDatabase(dataDir, this.logger);
     this.repository = new JobRepository(this.sqlite.db);
+  }
+
+  public getDatabase(): Database.Database {
+    return this.sqlite.db;
   }
 
   public recoverOnStartup(): number {

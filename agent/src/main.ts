@@ -13,7 +13,7 @@ async function main(): Promise<void> {
 
   if (command === "ping") {
     process.stdout.write(
-      `${JSON.stringify({ ok: true, version: config.agentVersion, timestamp: new Date().toISOString() })}\n`
+      `${JSON.stringify({ ok: true, version: config.agentVersion, timestamp: new Date().toISOString() })}\n`,
     );
     await manager.stop("ping_complete");
     return;
@@ -34,9 +34,41 @@ async function main(): Promise<void> {
         inserted: enqueued.inserted,
         job: enqueued.job,
         status: manager.getStatusSnapshot(),
-      })}\n`
+      })}\n`,
     );
     await manager.stop("enqueue_test_complete");
+    return;
+  }
+
+  if (command === "discover") {
+    const includeMock = args[1] !== "--no-mock";
+    const devices = await manager.discoverDevices(includeMock);
+    process.stdout.write(
+      `${JSON.stringify({
+        selectedPrinterId: manager.getDiscoveryService().getSelectedPrinterId(),
+        devices,
+      })}\n`,
+    );
+    await manager.stop("discover_complete");
+    return;
+  }
+
+  if (command === "select-printer") {
+    const deviceId = args[1];
+    if (!deviceId) {
+      throw new Error("Usage: select-printer <deviceId>");
+    }
+    const selected = manager.selectPrinter(deviceId);
+    process.stdout.write(`${JSON.stringify({ selected })}\n`);
+    await manager.stop("select_printer_complete");
+    return;
+  }
+
+  if (command === "test-print") {
+    const deviceId = args[1];
+    const result = await manager.runTestPrint(deviceId);
+    process.stdout.write(`${JSON.stringify({ result })}\n`);
+    await manager.stop("test_print_complete");
     return;
   }
 
@@ -55,26 +87,66 @@ async function main(): Promise<void> {
     const trimmed = line.trim();
     if (!trimmed) return;
 
-    try {
-      const msg = JSON.parse(trimmed) as { id?: string; command?: string };
-      if (msg.command === "get_status") {
-        process.stdout.write(
-          `${JSON.stringify({
-            id: msg.id ?? null,
-            type: "status",
-            payload: manager.getStatusSnapshot(),
-          })}\n`
-        );
-      } else if (msg.command === "shutdown") {
-        void shutdown("ipc_shutdown");
-      } else {
-        logger.warn("Received unsupported IPC command", { command: msg.command ?? "unknown" });
+    void (async () => {
+      try {
+        const msg = JSON.parse(trimmed) as {
+          id?: string;
+          command?: string;
+          deviceId?: string;
+          includeMock?: boolean;
+          note?: string;
+        };
+
+        if (msg.command === "get_status") {
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "status",
+              payload: manager.getStatusSnapshot(),
+            })}\n`,
+          );
+        } else if (msg.command === "discover_devices") {
+          const devices = await manager.discoverDevices(
+            msg.includeMock ?? true,
+          );
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "devices",
+              payload: devices,
+            })}\n`,
+          );
+        } else if (msg.command === "select_printer" && msg.deviceId) {
+          const selected = manager.selectPrinter(msg.deviceId);
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "selected_printer",
+              payload: selected,
+            })}\n`,
+          );
+        } else if (msg.command === "test_print") {
+          const result = await manager.runTestPrint(msg.deviceId, msg.note);
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "test_print",
+              payload: result,
+            })}\n`,
+          );
+        } else if (msg.command === "shutdown") {
+          await shutdown("ipc_shutdown");
+        } else {
+          logger.warn("Received unsupported IPC command", {
+            command: msg.command ?? "unknown",
+          });
+        }
+      } catch (err) {
+        logger.warn("Error handling IPC command", {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
-    } catch (err) {
-      logger.warn("Malformed IPC line received on stdin", {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+    })();
   });
 
   const shutdown = async (signal: string): Promise<void> => {
@@ -99,7 +171,7 @@ void main().catch((err) => {
       component: "Main",
       message: "Fatal error in hardware agent process",
       error: err instanceof Error ? err.message : String(err),
-    })}\n`
+    })}\n`,
   );
   process.exit(1);
 });

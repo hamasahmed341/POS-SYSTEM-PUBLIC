@@ -14,6 +14,41 @@ export type LocalJobStatus =
 
 export type AgentJobType = "PRINT_RECEIPT" | "OPEN_CASH_DRAWER" | "TEST_PRINT";
 
+export type DeviceConnectionType = "USB" | "SERIAL" | "NETWORK" | "OS_QUEUE" | "MOCK";
+
+export type PrinterProtocolType = "ESCPOS" | "OS_SPOOLER" | "RAW_TCP" | "MOCK" | "UNKNOWN";
+
+export interface PrinterCapabilities {
+  protocol: PrinterProtocolType;
+  supportsEscpos: boolean;
+  supportsCashDrawerKick: boolean;
+  supportsBarcode: boolean;
+  supportsQrCode: boolean;
+  supportsPaperCut: boolean;
+  paperWidthsMm: number[];
+}
+
+export interface DiscoveredDevice {
+  deviceId: string;
+  deviceName: string;
+  connectionType: DeviceConnectionType;
+  manufacturer: string | null;
+  model: string | null;
+  available: boolean;
+  address?: string;
+  port?: number;
+  capabilities: PrinterCapabilities;
+}
+
+export interface TestPrintResult {
+  success: boolean;
+  deviceId: string;
+  deviceName: string;
+  connectionType: DeviceConnectionType;
+  printedAt: string;
+  message: string;
+}
+
 export interface ReceiptLineItem {
   name: string;
   quantity: string;
@@ -84,6 +119,8 @@ export interface AgentStatusSnapshot {
   paired: boolean;
   storeId: string | null;
   terminalId: string | null;
+  selectedPrinterId: string | null;
+  discoveredDevicesCount: number;
   pendingJobsCount: number;
   failedJobsCount: number;
   uncertainJobsCount: number;

@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import { StructuredLogger } from "../config/settings.js";
 import { SQLITE_DB_FILENAME } from "../shared/constants.js";
 import { runMigrations } from "./migrations/001_initial_queue.js";
+import { runDeviceSettingsMigration } from "./migrations/002_device_settings.js";
 
 export interface SqliteConnection {
   db: Database.Database;
@@ -22,6 +23,7 @@ export function openSqliteDatabase(dataDir: string, logger: StructuredLogger): S
   db.pragma("busy_timeout = 5000");
 
   runMigrations(db, logger);
+  runDeviceSettingsMigration(db, logger);
 
   logger.info("SQLite database initialized", {
     dbPath,
