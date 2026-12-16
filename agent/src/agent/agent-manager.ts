@@ -121,11 +121,7 @@ export class AgentManager {
         onBackendSuccess: () =>
           this.connection.recordBackendSuccess("api_call_succeeded"),
         onBackendFailure: (reason: string, err: unknown) =>
-          this.connection.recordBackendFailure(
-            reason,
-            err instanceof Error ? err.message : String(err),
-            this.queue.getPendingSyncReportsCount() > 0,
-          ),
+          this.handleBackendError(reason, err),
         recordHistorySynced: (jobId: string, eventType: string) => {
           this.queue.recordHistory({
             jobId,
@@ -170,12 +166,7 @@ export class AgentManager {
       () => this.credentials.getCredentials() !== null,
       () => this.connection.getStatus() === "ONLINE",
       () => this.connection.recordBackendSuccess("poll_succeeded"),
-      (reason: string, err: unknown) =>
-        this.connection.recordBackendFailure(
-          reason,
-          err instanceof Error ? err.message : String(err),
-          this.queue.getPendingSyncReportsCount() > 0,
-        ),
+      (reason: string, err: unknown) => this.handleBackendError(reason, err),
       {
         idlePollIntervalMs: this.config.idlePollIntervalMs,
         activePollIntervalMs: this.config.activePollIntervalMs,
@@ -197,6 +188,33 @@ export class AgentManager {
         await this.processor.drainLocalQueue();
       },
       this.config.logDir,
+    );
+  }
+
+  private handleBackendError(reason: string, err: unknown): void {
+    const message = err instanceof Error ? err.message : String(err);
+    const isAuthRejected = /\b(401|403)\b/.test(message);
+
+    if (isAuthRejected) {
+      this.logger.warn(
+        "POS backend rejected agent credential; re-pairing may be required",
+        {
+          reason,
+          error: message,
+        },
+      );
+      this.connection.transitionTo(
+        "DEGRADED",
+        `${reason}_auth_rejected`,
+        "Agent credential rejected by POS backend (401/403)",
+      );
+      return;
+    }
+
+    this.connection.recordBackendFailure(
+      reason,
+      message,
+      this.queue.getPendingSyncReportsCount() > 0,
     );
   }
 

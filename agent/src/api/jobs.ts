@@ -4,21 +4,34 @@ import type { PosBackendClient } from "./client.js";
 export interface PollJobsResponse {
   jobs?: BackendPolledJob[];
   data?: BackendPolledJob[];
+  items?: BackendPolledJob[];
 }
 
 export class AgentJobsApi {
-  constructor(private readonly client: PosBackendClient) {}
+  private readonly jobsBasePath: string;
+
+  constructor(
+    private readonly client: PosBackendClient,
+    jobsBasePath?: string,
+  ) {
+    this.jobsBasePath = (
+      jobsBasePath?.trim() ||
+      process.env.POS_AGENT_JOBS_PATH?.trim() ||
+      "/api/hardware-agents/jobs"
+    ).replace(/\/+$/, "");
+  }
 
   public async pollJobs(
     agentToken: string,
     limit = 10,
   ): Promise<BackendPolledJob[]> {
-    const query = `?limit=${encodeURIComponent(String(limit))}`;
+    const separator = this.jobsBasePath.includes("?") ? "&" : "?";
+    const query = `${separator}limit=${encodeURIComponent(String(limit))}`;
     const res = await this.client.request<
       PollJobsResponse | BackendPolledJob[]
     >({
       method: "GET",
-      path: `/api/hardware-agents/jobs${query}`,
+      path: `${this.jobsBasePath}${query}`,
       bearerToken: agentToken,
     });
 
@@ -31,6 +44,9 @@ export class AgentJobsApi {
     if (Array.isArray(res.data)) {
       return res.data;
     }
+    if (Array.isArray(res.items)) {
+      return res.items;
+    }
     return [];
   }
 
@@ -40,7 +56,7 @@ export class AgentJobsApi {
   ): Promise<void> {
     await this.client.request<unknown>({
       method: "POST",
-      path: `/api/hardware-agents/jobs/${encodeURIComponent(jobId)}/acknowledge`,
+      path: `${this.jobsBasePath}/${encodeURIComponent(jobId)}/acknowledge`,
       bearerToken: agentToken,
       body: {
         jobId,
@@ -56,7 +72,7 @@ export class AgentJobsApi {
   ): Promise<void> {
     await this.client.request<unknown>({
       method: "POST",
-      path: `/api/hardware-agents/jobs/${encodeURIComponent(jobId)}/start`,
+      path: `${this.jobsBasePath}/${encodeURIComponent(jobId)}/start`,
       bearerToken: agentToken,
       body: {
         jobId,
@@ -74,7 +90,7 @@ export class AgentJobsApi {
   ): Promise<void> {
     await this.client.request<unknown>({
       method: "POST",
-      path: `/api/hardware-agents/jobs/${encodeURIComponent(jobId)}/complete`,
+      path: `${this.jobsBasePath}/${encodeURIComponent(jobId)}/complete`,
       bearerToken: agentToken,
       body: {
         jobId,
@@ -94,7 +110,7 @@ export class AgentJobsApi {
   ): Promise<void> {
     await this.client.request<unknown>({
       method: "POST",
-      path: `/api/hardware-agents/jobs/${encodeURIComponent(jobId)}/fail`,
+      path: `${this.jobsBasePath}/${encodeURIComponent(jobId)}/fail`,
       bearerToken: agentToken,
       body: {
         jobId,

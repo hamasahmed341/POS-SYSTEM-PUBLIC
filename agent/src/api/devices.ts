@@ -8,8 +8,28 @@ import type {
 } from "../shared/types.js";
 import type { PosBackendClient } from "./client.js";
 
+export interface DevicesApiPaths {
+  registerPath: string;
+  heartbeatPath: string;
+}
+
 export class AgentDevicesApi {
-  constructor(private readonly client: PosBackendClient) {}
+  private readonly registerPath: string;
+  private readonly heartbeatPath: string;
+
+  constructor(
+    private readonly client: PosBackendClient,
+    paths?: Partial<DevicesApiPaths>,
+  ) {
+    this.registerPath =
+      paths?.registerPath?.trim() ||
+      process.env.POS_AGENT_REGISTER_PATH?.trim() ||
+      "/api/hardware-agents/register";
+    this.heartbeatPath =
+      paths?.heartbeatPath?.trim() ||
+      process.env.POS_AGENT_HEARTBEAT_PATH?.trim() ||
+      "/api/hardware-agents/heartbeat";
+  }
 
   public async registerWithPairingCode(
     pairingCode: string,
@@ -22,11 +42,22 @@ export class AgentDevicesApi {
       hostname: os.hostname(),
     };
 
-    return this.client.request<RegisterAgentResponse>({
+    const raw = await this.client.request<
+      | RegisterAgentResponse
+      | { data?: RegisterAgentResponse; agent?: RegisterAgentResponse }
+    >({
       method: "POST",
-      path: "/api/hardware-agents/register",
+      path: this.registerPath,
       body: payload,
     });
+
+    if ("data" in raw && raw.data && typeof raw.data === "object") {
+      return raw.data;
+    }
+    if ("agent" in raw && raw.agent && typeof raw.agent === "object") {
+      return raw.agent;
+    }
+    return raw as RegisterAgentResponse;
   }
 
   public async sendHeartbeat(
@@ -36,7 +67,7 @@ export class AgentDevicesApi {
   ): Promise<void> {
     await this.client.request<unknown>({
       method: "POST",
-      path: "/api/hardware-agents/heartbeat",
+      path: this.heartbeatPath,
       bearerToken: agentToken,
       body: {
         deviceId: deviceId ?? snapshot.selectedPrinterId ?? snapshot.agentName,
