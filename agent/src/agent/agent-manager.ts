@@ -1,4 +1,5 @@
 import { loadAgentConfig, StructuredLogger } from "../config/settings.js";
+import { LocalQueueService } from "../queue/local-queue.js";
 import { AGENT_NAME } from "../shared/constants.js";
 import type {
   AgentConnectionStatus,
@@ -10,6 +11,7 @@ export class AgentManager {
   private readonly config: AgentRuntimeConfig;
   private readonly logger: StructuredLogger;
   private readonly startedAt: string;
+  private readonly queue: LocalQueueService;
   private status: AgentConnectionStatus = "UNPAIRED";
   private running = false;
 
@@ -17,6 +19,7 @@ export class AgentManager {
     this.config = loadAgentConfig();
     this.logger = new StructuredLogger(this.config.logDir, "AgentManager");
     this.startedAt = new Date().toISOString();
+    this.queue = new LocalQueueService(this.config.dataDir, this.config.logDir);
   }
 
   public async start(): Promise<void> {
@@ -26,6 +29,7 @@ export class AgentManager {
     }
 
     this.running = true;
+    const recoveredCount = this.queue.recoverOnStartup();
     this.status = this.config.backendBaseUrl ? "CONNECTING" : "UNPAIRED";
 
     this.logger.info("POS Hardware Agent starting", {
@@ -35,6 +39,7 @@ export class AgentManager {
       platform: process.platform,
       dataDir: this.config.dataDir,
       hasBackendUrl: Boolean(this.config.backendBaseUrl),
+      recoveredUncertainJobs: recoveredCount,
       status: this.status,
     });
   }
@@ -49,9 +54,15 @@ export class AgentManager {
       pid: process.pid,
     });
     this.running = false;
+    this.queue.close();
+  }
+
+  public getQueueService(): LocalQueueService {
+    return this.queue;
   }
 
   public getStatusSnapshot(): AgentStatusSnapshot {
+    const counts = this.queue.getCounts();
     return {
       agentName: AGENT_NAME,
       agentVersion: this.config.agentVersion,
@@ -61,8 +72,9 @@ export class AgentManager {
       paired: false,
       storeId: null,
       terminalId: null,
-      pendingJobsCount: 0,
-      failedJobsCount: 0,
+      pendingJobsCount: counts.received + counts.processing,
+      failedJobsCount: counts.failed,
+      uncertainJobsCount: counts.uncertain,
     };
   }
 }

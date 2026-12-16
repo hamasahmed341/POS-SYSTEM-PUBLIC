@@ -1,7 +1,7 @@
-#!/usr/bin/env node
 import readline from "node:readline";
 import { AgentManager } from "./agent/agent-manager.js";
 import { loadAgentConfig, StructuredLogger } from "./config/settings.js";
+import type { AgentJobPayload } from "./shared/types.js";
 
 async function main(): Promise<void> {
   const config = loadAgentConfig();
@@ -13,12 +13,32 @@ async function main(): Promise<void> {
 
   if (command === "ping") {
     process.stdout.write(
-      `${JSON.stringify({ ok: true, version: config.agentVersion, timestamp: new Date().toISOString() })}\n`,
+      `${JSON.stringify({ ok: true, version: config.agentVersion, timestamp: new Date().toISOString() })}\n`
     );
+    await manager.stop("ping_complete");
     return;
   }
 
   await manager.start();
+
+  if (command === "enqueue-test") {
+    const jobId = args[1] ?? `job-${Date.now()}`;
+    const samplePayload: AgentJobPayload = {
+      jobId,
+      type: "TEST_PRINT",
+      createdAt: new Date().toISOString(),
+    };
+    const enqueued = manager.getQueueService().enqueueJob(samplePayload);
+    process.stdout.write(
+      `${JSON.stringify({
+        inserted: enqueued.inserted,
+        job: enqueued.job,
+        status: manager.getStatusSnapshot(),
+      })}\n`
+    );
+    await manager.stop("enqueue_test_complete");
+    return;
+  }
 
   if (command === "status") {
     process.stdout.write(`${JSON.stringify(manager.getStatusSnapshot())}\n`);
@@ -43,14 +63,12 @@ async function main(): Promise<void> {
             id: msg.id ?? null,
             type: "status",
             payload: manager.getStatusSnapshot(),
-          })}\n`,
+          })}\n`
         );
       } else if (msg.command === "shutdown") {
         void shutdown("ipc_shutdown");
       } else {
-        logger.warn("Received unsupported IPC command", {
-          command: msg.command ?? "unknown",
-        });
+        logger.warn("Received unsupported IPC command", { command: msg.command ?? "unknown" });
       }
     } catch (err) {
       logger.warn("Malformed IPC line received on stdin", {
@@ -81,7 +99,7 @@ void main().catch((err) => {
       component: "Main",
       message: "Fatal error in hardware agent process",
       error: err instanceof Error ? err.message : String(err),
-    })}\n`,
+    })}\n`
   );
   process.exit(1);
 });
