@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "POS Hardware Agent",
+  "version": "0.1.0",
+  "identifier": "com.possystem.hardwareagent",
+  "build": {
+    "beforeDevCommand": "npm run build:node",
+    "beforeBuildCommand": "npm run build:node"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "POS Hardware Agent",
+        "width": 640,
+        "height": 480,
+        "visible": false
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "externalBin": ["binaries/pos-agent-worker"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
