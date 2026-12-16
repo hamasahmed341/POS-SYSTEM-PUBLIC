@@ -6,6 +6,10 @@ import type { CashDrawerAdapter } from "../devices/cash-drawer/cash-drawer.inter
 import { EscposCashDrawerAdapter } from "../devices/cash-drawer/escpos-cash-drawer.js";
 import { DeviceDiscoveryService } from "../devices/discovery/device-discovery-service.js";
 import type { PrinterAdapter } from "../devices/printers/printer.interface.js";
+import {
+  DiagnosticsService,
+  type DiagnosticsBundle,
+} from "../diagnostics/diagnostics-service.js";
 import { ReceiptPrintService } from "../printing/print-service.js";
 import { JobProcessor } from "../queue/job-processor.js";
 import { LocalQueueService } from "../queue/local-queue.js";
@@ -20,6 +24,7 @@ import type {
   AgentStatusSnapshot,
   DiscoveredDevice,
   LocalJobHistoryEntry,
+  LocalQueueJobRecord,
   PrintExecutionResult,
   ReceiptPaperWidthMm,
   TestPrintResult,
@@ -46,6 +51,7 @@ export class AgentManager {
   private readonly heartbeat: AgentHeartbeatService;
   private readonly polling: AgentPollingService;
   private readonly bridge: SecureLocalBridgeServer;
+  private readonly diagnostics: DiagnosticsService;
   private running = false;
 
   constructor() {
@@ -62,6 +68,12 @@ export class AgentManager {
     this.credentials = new CredentialStore(
       this.queue.getDatabase(),
       this.config.logDir,
+    );
+    this.diagnostics = new DiagnosticsService(
+      this.config.dataDir,
+      this.config.logDir,
+      this.queue,
+      this.discovery,
     );
 
     const initialCreds = this.credentials.getCredentials();
@@ -300,6 +312,10 @@ export class AgentManager {
     await this.polling.runTick();
   }
 
+  public retryOrReprintJob(jobId: string): LocalQueueJobRecord {
+    return this.queue.retryOrReprintJob(jobId);
+  }
+
   public async discoverDevices(
     includeMock = true,
   ): Promise<DiscoveredDevice[]> {
@@ -361,6 +377,14 @@ export class AgentManager {
 
   public getJobHistory(limit = 50, jobId?: string): LocalJobHistoryEntry[] {
     return this.queue.listJobHistory(limit, jobId);
+  }
+
+  public getDiagnosticsBundle(): DiagnosticsBundle {
+    return this.diagnostics.buildBundle(this.getStatusSnapshot());
+  }
+
+  public exportDiagnosticsBundle(): string {
+    return this.diagnostics.exportBundleToFile(this.getStatusSnapshot());
   }
 
   public getStatusSnapshot(): AgentStatusSnapshot {

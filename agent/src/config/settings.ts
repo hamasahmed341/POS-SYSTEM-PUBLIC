@@ -21,6 +21,8 @@ import type {
   StructuredLogEntry,
 } from "../shared/types.js";
 
+const DEFAULT_MAX_LOG_BYTES = 10 * 1024 * 1024; // 10 MB
+
 function getDefaultBaseDir(): string {
   const home = os.homedir();
   if (process.platform === "win32") {
@@ -130,11 +132,40 @@ export class StructuredLogger {
   private readonly logFilePath: string;
 
   constructor(
-    logDir: string,
+    private readonly logDir: string,
     private readonly component: string,
+    private readonly maxLogBytes = DEFAULT_MAX_LOG_BYTES,
   ) {
     fs.mkdirSync(logDir, { recursive: true });
     this.logFilePath = path.join(logDir, `${AGENT_NAME}.jsonl`);
+  }
+
+  public getLogFilePath(): string {
+    return this.logFilePath;
+  }
+
+  private rotateIfNeeded(): void {
+    try {
+      if (!fs.existsSync(this.logFilePath)) return;
+      const stat = fs.statSync(this.logFilePath);
+      if (stat.size < this.maxLogBytes) return;
+
+      const archiveName = `${AGENT_NAME}-${Date.now()}.jsonl`;
+      const archivePath = path.join(this.logDir, archiveName);
+      fs.renameSync(this.logFilePath, archivePath);
+
+      const archives = fs
+        .readdirSync(this.logDir)
+        .filter((f) => f.startsWith(`${AGENT_NAME}-`) && f.endsWith(".jsonl"))
+        .sort()
+        .reverse();
+
+      for (const oldFile of archives.slice(5)) {
+        fs.unlinkSync(path.join(this.logDir, oldFile));
+      }
+    } catch {
+      // Ignore rotation errors during logging
+    }
   }
 
   private write(
@@ -142,6 +173,8 @@ export class StructuredLogger {
     message: string,
     context?: Record<string, unknown>,
   ): void {
+    this.rotateIfNeeded();
+
     const entry: StructuredLogEntry = {
       timestamp: new Date().toISOString(),
       level,

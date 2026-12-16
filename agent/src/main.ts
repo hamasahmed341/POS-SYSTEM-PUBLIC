@@ -96,6 +96,17 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "retry-job") {
+    const jobId = args[1] ?? "";
+    if (!jobId.trim()) {
+      throw new Error("jobId is required for retry-job");
+    }
+    const updated = manager.retryOrReprintJob(jobId.trim());
+    process.stdout.write(`${JSON.stringify({ ok: true, job: updated })}\n`);
+    await manager.stop("retry_job_complete");
+    return;
+  }
+
   if (command === "history") {
     const limit = args[1] ? Number.parseInt(args[1], 10) || 25 : 25;
     const jobId = args[2];
@@ -103,6 +114,19 @@ async function main(): Promise<void> {
       `${JSON.stringify({ history: manager.getJobHistory(limit, jobId) })}\n`,
     );
     await manager.stop("history_complete");
+    return;
+  }
+
+  if (command === "diagnostics") {
+    const shouldExport = args[1] === "--export";
+    const bundle = manager.getDiagnosticsBundle();
+    const exportedPath = shouldExport
+      ? manager.exportDiagnosticsBundle()
+      : null;
+    process.stdout.write(
+      `${JSON.stringify({ ok: true, exportedPath, diagnostics: bundle })}\n`,
+    );
+    await manager.stop("diagnostics_complete");
     return;
   }
 
@@ -146,7 +170,7 @@ async function main(): Promise<void> {
       const msg = JSON.parse(trimmed) as {
         id?: string;
         command?: string;
-        deviceId?: string;
+        jobId?: string;
       };
       if (msg.command === "get_status") {
         process.stdout.write(
@@ -162,6 +186,14 @@ async function main(): Promise<void> {
             id: msg.id ?? null,
             type: "history",
             payload: manager.getJobHistory(50),
+          })}\n`,
+        );
+      } else if (msg.command === "get_diagnostics") {
+        process.stdout.write(
+          `${JSON.stringify({
+            id: msg.id ?? null,
+            type: "diagnostics",
+            payload: manager.getDiagnosticsBundle(),
           })}\n`,
         );
       } else if (msg.command === "sync_once") {
