@@ -1,4 +1,9 @@
 import { loadAgentConfig, StructuredLogger } from "../config/settings.js";
+import { EscposCashDrawerAdapter } from "../devices/cash-drawer/escpos-cash-drawer.js";
+import type {
+  CashDrawerOpenResult,
+  CashDrawerPulseConfig,
+} from "../devices/cash-drawer/cash-drawer.interface.js";
 import { DeviceDiscoveryService } from "../devices/discovery/device-discovery-service.js";
 import { ReceiptPrintService } from "../printing/print-service.js";
 import { LocalQueueService } from "../queue/local-queue.js";
@@ -99,10 +104,41 @@ export class AgentManager {
     return this.discovery.runTestPrint(deviceId, note);
   }
 
+  public async openCashDrawer(
+    deviceId?: string,
+    pulseConfig?: CashDrawerPulseConfig,
+    jobId?: string,
+  ): Promise<CashDrawerOpenResult> {
+    const adapter = await this.discovery.resolvePrinterAdapter(deviceId);
+    const drawerAdapter = new EscposCashDrawerAdapter(
+      adapter,
+      this.config.logDir,
+    );
+    return drawerAdapter.openDrawer(pulseConfig, jobId);
+  }
+
   public async executeJobPayload(
     payload: AgentJobPayload,
     deviceId?: string,
-  ): Promise<PrintExecutionResult> {
+  ): Promise<PrintExecutionResult | CashDrawerOpenResult> {
+    if (payload.type === "OPEN_CASH_DRAWER") {
+      const pulseConfig: CashDrawerPulseConfig = {
+        pin: payload.drawerPin === 5 ? 5 : 2,
+        onTimeMs:
+          typeof payload.pulseOnMs === "number" ? payload.pulseOnMs : undefined,
+        offTimeMs:
+          typeof payload.pulseOffMs === "number"
+            ? payload.pulseOffMs
+            : undefined,
+      };
+      const drawerRes = await this.openCashDrawer(
+        deviceId,
+        pulseConfig,
+        payload.jobId,
+      );
+      return drawerRes;
+    }
+
     const adapter = await this.discovery.resolvePrinterAdapter(deviceId);
     return this.printService.executePrintJob(payload, adapter);
   }
@@ -138,7 +174,8 @@ export class AgentManager {
       createdAt: new Date().toISOString(),
     };
 
-    return this.executeJobPayload(sampleJob, deviceId);
+    const result = await this.executeJobPayload(sampleJob, deviceId);
+    return result as PrintExecutionResult;
   }
 
   public getStatusSnapshot(): AgentStatusSnapshot {

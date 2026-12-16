@@ -1,6 +1,8 @@
+#!/usr/bin/env node
 import readline from "node:readline";
 import { AgentManager } from "./agent/agent-manager.js";
 import { loadAgentConfig, StructuredLogger } from "./config/settings.js";
+import type { CashDrawerPin } from "./devices/cash-drawer/cash-drawer.interface.js";
 import type { AgentJobPayload, ReceiptPaperWidthMm } from "./shared/types.js";
 
 async function main(): Promise<void> {
@@ -82,6 +84,15 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "open-drawer") {
+    const deviceId = args[1];
+    const pin: CashDrawerPin = args[2] === "5" ? 5 : 2;
+    const result = await manager.openCashDrawer(deviceId, { pin });
+    process.stdout.write(`${JSON.stringify({ result })}\n`);
+    await manager.stop("open_drawer_complete");
+    return;
+  }
+
   if (command === "status") {
     process.stdout.write(`${JSON.stringify(manager.getStatusSnapshot())}\n`);
     await manager.stop("status_command_complete");
@@ -106,6 +117,9 @@ async function main(): Promise<void> {
           includeMock?: boolean;
           note?: string;
           paperWidthMm?: ReceiptPaperWidthMm;
+          pin?: CashDrawerPin;
+          onTimeMs?: number;
+          offTimeMs?: number;
         };
 
         if (msg.command === "get_status") {
@@ -152,6 +166,19 @@ async function main(): Promise<void> {
             `${JSON.stringify({
               id: msg.id ?? null,
               type: "print_sample_receipt",
+              payload: result,
+            })}\n`,
+          );
+        } else if (msg.command === "open_cash_drawer") {
+          const result = await manager.openCashDrawer(msg.deviceId, {
+            pin: msg.pin,
+            onTimeMs: msg.onTimeMs,
+            offTimeMs: msg.offTimeMs,
+          });
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "open_cash_drawer",
               payload: result,
             })}\n`,
           );
