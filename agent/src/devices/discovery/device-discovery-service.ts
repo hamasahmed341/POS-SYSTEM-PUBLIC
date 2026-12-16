@@ -148,10 +148,9 @@ export class DeviceDiscoveryService {
     return new EscposPrinterAdapter(device);
   }
 
-  public async runTestPrint(
+  public async resolvePrinterAdapter(
     targetDeviceId?: string,
-    note?: string,
-  ): Promise<TestPrintResult> {
+  ): Promise<PrinterAdapter> {
     if (this.discoveredCache.length === 0) {
       await this.discoverAll(true);
     }
@@ -168,7 +167,14 @@ export class DeviceDiscoveryService {
       );
     }
 
-    const adapter = this.resolveAdapter(device);
+    return this.resolveAdapter(device);
+  }
+
+  public async runTestPrint(
+    targetDeviceId?: string,
+    note?: string,
+  ): Promise<TestPrintResult> {
+    const adapter = await this.resolvePrinterAdapter(targetDeviceId);
     const result = await adapter.printTestPage(note);
     this.logger.info("Executed printer test print", {
       deviceId: result.deviceId,

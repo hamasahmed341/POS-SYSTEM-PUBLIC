@@ -1,7 +1,7 @@
 import readline from "node:readline";
 import { AgentManager } from "./agent/agent-manager.js";
 import { loadAgentConfig, StructuredLogger } from "./config/settings.js";
-import type { AgentJobPayload } from "./shared/types.js";
+import type { AgentJobPayload, ReceiptPaperWidthMm } from "./shared/types.js";
 
 async function main(): Promise<void> {
   const config = loadAgentConfig();
@@ -66,9 +66,19 @@ async function main(): Promise<void> {
 
   if (command === "test-print") {
     const deviceId = args[1];
-    const result = await manager.runTestPrint(deviceId);
+    const note = args[2];
+    const result = await manager.runTestPrint(deviceId, note);
     process.stdout.write(`${JSON.stringify({ result })}\n`);
     await manager.stop("test_print_complete");
+    return;
+  }
+
+  if (command === "print-sample") {
+    const rawWidth = args[1] === "58" ? 58 : 80;
+    const deviceId = args[2];
+    const result = await manager.printSampleReceipt(rawWidth, deviceId);
+    process.stdout.write(`${JSON.stringify({ result })}\n`);
+    await manager.stop("print_sample_complete");
     return;
   }
 
@@ -95,6 +105,7 @@ async function main(): Promise<void> {
           deviceId?: string;
           includeMock?: boolean;
           note?: string;
+          paperWidthMm?: ReceiptPaperWidthMm;
         };
 
         if (msg.command === "get_status") {
@@ -131,6 +142,16 @@ async function main(): Promise<void> {
             `${JSON.stringify({
               id: msg.id ?? null,
               type: "test_print",
+              payload: result,
+            })}\n`,
+          );
+        } else if (msg.command === "print_sample_receipt") {
+          const width: ReceiptPaperWidthMm = msg.paperWidthMm === 58 ? 58 : 80;
+          const result = await manager.printSampleReceipt(width, msg.deviceId);
+          process.stdout.write(
+            `${JSON.stringify({
+              id: msg.id ?? null,
+              type: "print_sample_receipt",
               payload: result,
             })}\n`,
           );

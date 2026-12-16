@@ -18,6 +18,8 @@ export type DeviceConnectionType = "USB" | "SERIAL" | "NETWORK" | "OS_QUEUE" | "
 
 export type PrinterProtocolType = "ESCPOS" | "OS_SPOOLER" | "RAW_TCP" | "MOCK" | "UNKNOWN";
 
+export type ReceiptPaperWidthMm = 58 | 80;
+
 export interface PrinterCapabilities {
   protocol: PrinterProtocolType;
   supportsEscpos: boolean;
@@ -59,6 +61,8 @@ export interface ReceiptLineItem {
 export interface ReceiptPayloadData {
   receiptNo: string;
   storeName: string;
+  storeAddress?: string;
+  storePhone?: string;
   date: string;
   currency: string;
   items: ReceiptLineItem[];
@@ -68,15 +72,31 @@ export interface ReceiptPayloadData {
   total: string;
   paymentMethod: string;
   paidAmount: string;
+  footerNote?: string;
+  barcodeValue?: string;
+  qrValue?: string;
 }
 
 export interface AgentJobPayload {
   jobId: string;
   type: AgentJobType;
   terminalId?: string;
+  paperWidthMm?: ReceiptPaperWidthMm;
   receipt?: ReceiptPayloadData;
   createdAt?: string;
   [key: string]: unknown;
+}
+
+export interface PrintExecutionResult {
+  success: boolean;
+  jobId: string;
+  deviceId: string;
+  deviceName: string;
+  connectionType: DeviceConnectionType;
+  paperWidthMm: ReceiptPaperWidthMm;
+  bytesWritten: number;
+  executedAt: string;
+  message: string;
 }
 
 export interface LocalQueueJobRecord {
