@@ -25,7 +25,8 @@ function resolveTargetTriple() {
 }
 
 const rootDir = process.cwd();
-const builtEntry = path.join(rootDir, "dist", "main.js");
+const distDir = path.join(rootDir, "dist");
+const builtEntry = path.join(distDir, "main.js");
 if (!fs.existsSync(builtEntry)) {
   console.error("Missing dist/main.js. Run `npm run build:node` first.");
   process.exit(1);
@@ -35,6 +36,17 @@ const triple = resolveTargetTriple();
 const ext = process.platform === "win32" ? ".exe" : "";
 const binDir = path.join(rootDir, "src-tauri", "binaries");
 fs.mkdirSync(binDir, { recursive: true });
+
+// Sync compiled module subdirectories so relative ESM imports from the sidecar resolve
+for (const entry of fs.readdirSync(distDir, { withFileTypes: true })) {
+  const srcPath = path.join(distDir, entry.name);
+  const destPath = path.join(binDir, entry.name);
+  if (entry.isDirectory()) {
+    fs.cpSync(srcPath, destPath, { recursive: true, force: true });
+  } else if (entry.name.endsWith(".js") && entry.name !== "main.js") {
+    fs.copyFileSync(srcPath, destPath);
+  }
+}
 
 const targetPath = path.join(binDir, `pos-agent-worker-${triple}${ext}`);
 fs.copyFileSync(builtEntry, targetPath);
