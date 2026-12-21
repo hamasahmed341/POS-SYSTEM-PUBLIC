@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Superstore POS Print Agent</title>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 28px;
+            font-family: Arial, sans-serif;
+            background: #f5f6f8;
+            color: #20242a;
+        }
+
+        .container {
+            max-width: 560px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            font-size: 22px;
+            margin: 0 0 8px;
+        }
+
+        h2 {
+            font-size: 17px;
+            margin: 0 0 12px;
+        }
+
+        .muted {
+            color: #68717d;
+            font-size: 13px;
+        }
+
+        .panel {
+            background: white;
+            border: 1px solid #e1e5ea;
+            border-radius: 8px;
+            padding: 18px;
+            margin-top: 18px;
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            margin: 14px 0 6px;
+        }
+
+        input,
+        select {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 11px;
+            border: 1px solid #ccd2da;
+            border-radius: 5px;
+            font-size: 14px;
+            background: white;
+        }
+
+        input[type="checkbox"] {
+            width: auto;
+            margin-right: 7px;
+        }
+
+        .checkbox-label {
+            display: flex;
+            align-items: center;
+            font-weight: normal;
+        }
+
+        button {
+            border: 0;
+            border-radius: 5px;
+            padding: 11px 16px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-top: 14px;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .primary {
+            background: #1d5fd0;
+            color: white;
+            width: 100%;
+        }
+
+        .secondary {
+            background: #e9edf2;
+            color: #20242a;
+        }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 9px 0;
+            border-bottom: 1px solid #edf0f3;
+            font-size: 14px;
+        }
+
+        .status-row:last-child {
+            border-bottom: 0;
+        }
+
+        .button-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .button-row button {
+            flex: 1;
+        }
+
+        #message {
+            margin-top: 12px;
+            font-size: 13px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .error {
+            color: #b42318;
+        }
+
+        .success {
+            color: #167647;
+        }
+
+        .warning {
+            color: #9a6700;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+    </style>
+</head>
+
+<body>
+    <main class="container">
+        <h1>Superstore POS Print Agent</h1>
+        <p class="muted">
+            Local agent connection and printer configuration
+        </p>
+
+        <section class="panel" id="pairing-panel">
+            <h2>Pair this installation</h2>
+
+            <label for="server-url">POS server URL</label>
+            <input id="server-url" type="url" placeholder="https://pos.example.com" autocomplete="url" />
+
+            <label for="pairing-code">Pairing code</label>
+            <input id="pairing-code" type="text" placeholder="Paste the complete pairing code" autocomplete="off" />
+
+            <button class="primary" id="pair-button">
+                Pair agent
+            </button>
+        </section>
+
+        <section class="panel" id="status-panel" hidden>
+            <h2>Agent status</h2>
+
+            <div class="status-row">
+                <span>Pairing</span>
+                <strong id="paired-status">—</strong>
+            </div>
+
+            <div class="status-row">
+                <span>Polling</span>
+                <strong id="polling-status">—</strong>
+            </div>
+
+            <div class="status-row">
+                <span>Claimed jobs stored locally</span>
+                <strong id="job-count">0</strong>
+            </div>
+
+            <div class="status-row">
+                <span>Last successful poll</span>
+                <strong id="last-poll">Never</strong>
+            </div>
+
+            <button class="secondary" id="pause-button">
+                Pause polling
+            </button>
+        </section>
+
+        <section class="panel" id="printer-panel">
+            <h2>Receipt printer</h2>
+
+            <label for="connection-type">Connection type</label>
+            <select id="connection-type">
+                <option value="WINDOWS">Installed Windows printer</option>
+                <option value="NETWORK">Network printer (TCP 9100)</option>
+            </select>
+
+            <div id="windows-printer-fields">
+                <label for="windows-printer">Installed printer</label>
+                <select id="windows-printer">
+                    <option value="">Open printer list to discover printers</option>
+                </select>
+
+                <button class="secondary" id="discover-printers-button" type="button">
+                    Open printer list
+                </button>
+            </div>
+
+            <div id="network-printer-fields" hidden>
+                <label for="network-host">Printer IP address or host</label>
+                <input id="network-host" type="text" placeholder="192.168.1.100" autocomplete="off" />
+
+                <label for="network-port">Port</label>
+                <input id="network-port" type="number" value="9100" disabled />
+            </div>
+
+            <label for="paper-width">Paper width</label>
+            <select id="paper-width">
+                <option value="80">80mm</option>
+                <option value="58">58mm</option>
+            </select>
+
+            <label class="checkbox-label">
+                <input id="auto-cut" type="checkbox" checked />
+                Cut paper after receipt
+            </label>
+
+            <div class="button-row">
+                <button class="primary" id="save-printer-button" type="button">
+                    Save printer
+                </button>
+
+                <button class="secondary" id="test-printer-button" type="button">
+                    Test print
+                </button>
+            </div>
+        </section>
+
+        <p id="message" role="status"></p>
+    </main>
+
+    <script src="../dist/renderer/ui.js"></script>
+</body>
+
+</html>
