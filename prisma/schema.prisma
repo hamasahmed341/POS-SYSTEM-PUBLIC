@@ -152,8 +152,11 @@ model Tenant {
   approvedBy            String?
   accessStatusReason    String?
 
-  currency String @default("PKR")
-  timezone String @default("Asia/Karachi")
+  agentDevices      AgentDevice[]
+  agentPairingCodes AgentPairingCode[]
+  printJobs         PrintJob[]
+  currency          String             @default("PKR")
+  timezone          String             @default("Asia/Karachi")
 
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
@@ -352,13 +355,15 @@ model UserStore {
 // ==========================================
 
 model Terminal {
-  id       String @id @default(uuid()) @db.Uuid
-  tenantId String @db.Uuid
-  storeId  String @db.Uuid
-
-  name     String
-  code     String
-  isActive Boolean @default(true)
+  id                String             @id @default(uuid()) @db.Uuid
+  tenantId          String             @db.Uuid
+  storeId           String             @db.Uuid
+  agentDevices      AgentDevice[]
+  printJobs         PrintJob[]
+  agentPairingCodes AgentPairingCode[]
+  name              String
+  code              String
+  isActive          Boolean            @default(true)
 
   lastSyncAt DateTime?
   createdAt  DateTime  @default(now())
@@ -590,12 +595,13 @@ model Shift {
 // ==========================================
 
 model Sale {
-  id         String  @id @default(uuid()) @db.Uuid
-  tenantId   String  @db.Uuid
-  storeId    String  @db.Uuid
-  terminalId String  @db.Uuid
-  userId     String  @db.Uuid
-  shiftId    String? @db.Uuid
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @db.Uuid
+  storeId    String     @db.Uuid
+  terminalId String     @db.Uuid
+  userId     String     @db.Uuid
+  shiftId    String?    @db.Uuid
+  printJobs  PrintJob[]
 
   localReceiptNo String
   idempotencyKey String
@@ -1135,4 +1141,98 @@ model GoodsReceiptItem {
   @@unique([goodsReceiptId, purchaseOrderItemId])
   @@index([tenantId, goodsReceiptId])
   @@index([tenantId, productId])
+}
+
+enum PrintJobStatus {
+  PENDING
+  PROCESSING
+  ACKED
+  FAILED
+}
+
+enum PrintJobType {
+  PRINT_RECEIPT
+}
+
+model AgentDevice {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  terminalId String @db.Uuid
+
+  name           String
+  credentialHash String       @unique
+  status         DeviceStatus @default(ACTIVE)
+
+  createdByUserId String    @db.Uuid
+  lastSeenAt      DateTime?
+  revokedAt       DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  terminal Terminal @relation(fields: [terminalId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  pairingCodes AgentPairingCode[]
+  printJobs    PrintJob[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, status])
+  @@index([terminalId, tenantId])
+}
+
+model AgentPairingCode {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  terminalId String @db.Uuid
+
+  codeHash        String @unique
+  deviceName      String
+  createdByUserId String @db.Uuid
+
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  terminal      Terminal     @relation(fields: [terminalId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  agentDevice   AgentDevice? @relation(fields: [agentDeviceId], references: [id])
+  agentDeviceId String?      @db.Uuid
+
+  @@index([tenantId, terminalId, expiresAt])
+}
+
+model PrintJob {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  storeId    String @db.Uuid
+  terminalId String @db.Uuid
+  saleId     String @db.Uuid
+
+  type   PrintJobType   @default(PRINT_RECEIPT)
+  status PrintJobStatus @default(PENDING)
+
+  // Immutable receipt snapshot. The agent must not recalculate fiscal values.
+  payload Json
+
+  claimedByDeviceId String?   @db.Uuid
+  leaseExpiresAt    DateTime?
+  attempts          Int       @default(0)
+  maxAttempts       Int       @default(5)
+  nextAttemptAt     DateTime  @default(now())
+  lastError         String?
+
+  createdAt      DateTime  @default(now())
+  acknowledgedAt DateTime?
+
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  terminal        Terminal     @relation(fields: [terminalId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  sale            Sale         @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  claimedByDevice AgentDevice? @relation(fields: [claimedByDeviceId, tenantId], references: [id, tenantId], onDelete: SetNull)
+
+  // One receipt print job per sale. Checkout retries cannot enqueue duplicates.
+  @@unique([saleId, type])
+  @@index([tenantId, terminalId, status, nextAttemptAt])
+  @@index([status, leaseExpiresAt])
+  @@index([claimedByDeviceId, tenantId])
 }
