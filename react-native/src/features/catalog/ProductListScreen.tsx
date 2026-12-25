@@ -1,5 +1,9 @@
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -10,6 +14,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import ScreenContainer from '../../components/common/ScreenContainer';
 import {
@@ -18,9 +24,12 @@ import {
 } from '../../db/repositories';
 import type { Category } from '../../types/category';
 import type { Product } from '../../types/product';
+import type { RootStackParamList } from '../../app/navigation/types';
 import theme from '../../theme';
 
-const ProductListScreen = () => {
+type Props = NativeStackScreenProps<RootStackParamList, 'Products'>;
+
+const ProductListScreen = ({ navigation }: Props) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -61,9 +70,11 @@ const ProductListScreen = () => {
     }
   }, []);
 
-  useEffect(() => {
-    loadCatalog();
-  }, [loadCatalog]);
+  useFocusEffect(
+    useCallback(() => {
+      loadCatalog();
+    }, [loadCatalog]),
+  );
 
   const filteredProducts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -90,12 +101,26 @@ const ProductListScreen = () => {
     })}`;
   };
 
+  const openCreateProduct = () => {
+    navigation.navigate('ProductForm');
+  };
+
+  const openEditProduct = (productId: number) => {
+    navigation.navigate('ProductForm', { productId });
+  };
+
   const renderProduct = ({ item }: { item: Product }) => {
     const isLowStock =
       item.stock_quantity <= item.low_stock_threshold;
 
     return (
-      <View style={styles.productCard}>
+      <TouchableOpacity
+        style={styles.productCard}
+        activeOpacity={0.75}
+        onPress={() => openEditProduct(item.id)}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${item.name}`}
+      >
         <View style={styles.productHeader}>
           <View style={styles.productInformation}>
             <Text style={styles.productName} numberOfLines={2}>
@@ -143,7 +168,11 @@ const ProductListScreen = () => {
             </Text>
           </View>
         </View>
-      </View>
+
+        <View style={styles.editRow}>
+          <Text style={styles.editText}>Edit product</Text>
+        </View>
+      </TouchableOpacity>
     );
   };
 
@@ -163,6 +192,18 @@ const ProductListScreen = () => {
             ? 'Try changing your search or category filter.'
             : 'Products you add will appear here.'}
         </Text>
+
+        {!searchQuery && selectedCategory === null && (
+          <TouchableOpacity
+            style={styles.emptyAddButton}
+            onPress={openCreateProduct}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.emptyAddButtonText}>
+              Add your first product
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
   };
@@ -170,12 +211,26 @@ const ProductListScreen = () => {
   return (
     <ScreenContainer style={styles.screen}>
       <View style={styles.header}>
-        <View>
+        <View style={styles.headerInformation}>
           <Text style={styles.title}>Products</Text>
           <Text style={styles.subtitle}>
             Manage your product catalog
           </Text>
         </View>
+
+        <TouchableOpacity
+          style={styles.addButton}
+          onPress={openCreateProduct}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Add product"
+        >
+          <Text style={styles.addButtonText}>+ Add</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.countRow}>
+        <Text style={styles.countLabel}>Total products</Text>
 
         <View style={styles.countBadge}>
           <Text style={styles.countText}>
@@ -290,6 +345,7 @@ const ProductListScreen = () => {
           renderItem={renderProduct}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.productList}
+          keyboardShouldPersistTaps="handled"
           ListEmptyComponent={renderEmptyState}
           refreshControl={
             <RefreshControl
@@ -316,6 +372,10 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.lg,
   },
 
+  headerInformation: {
+    flex: 1,
+  },
+
   title: {
     fontSize: 26,
     fontWeight: '700',
@@ -328,10 +388,36 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.xs,
   },
 
+  addButton: {
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.md,
+    borderRadius: 10,
+    marginLeft: theme.spacing.md,
+  },
+
+  addButtonText: {
+    color: theme.colors.white,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+
+  countRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: theme.spacing.md,
+  },
+
+  countLabel: {
+    fontSize: 13,
+    color: theme.colors.textSecondary,
+  },
+
   countBadge: {
-    minWidth: 42,
-    height: 42,
-    borderRadius: 12,
+    minWidth: 32,
+    height: 32,
+    borderRadius: 10,
     backgroundColor: theme.colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
@@ -340,7 +426,7 @@ const styles = StyleSheet.create({
 
   countText: {
     color: theme.colors.white,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
   },
 
@@ -503,6 +589,20 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
   },
 
+  editRow: {
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    marginTop: theme.spacing.md,
+    paddingTop: theme.spacing.md,
+    alignItems: 'flex-end',
+  },
+
+  editText: {
+    color: theme.colors.primary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -533,6 +633,19 @@ const styles = StyleSheet.create({
     color: theme.colors.textSecondary,
     textAlign: 'center',
     marginTop: theme.spacing.sm,
+  },
+
+  emptyAddButton: {
+    marginTop: theme.spacing.lg,
+    paddingHorizontal: theme.spacing.xl,
+    paddingVertical: theme.spacing.md,
+    backgroundColor: theme.colors.primary,
+    borderRadius: 10,
+  },
+
+  emptyAddButtonText: {
+    color: theme.colors.white,
+    fontWeight: '600',
   },
 
   errorContainer: {

@@ -6,6 +6,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import DashboardScreen from '../../features/dashboard/DashboardScreen';
 import ProductListScreen from '../../features/catalog/ProductListScreen';
 import ProductFormScreen from '../../features/catalog/ProductFormScreen';
+import CategoryManagementScreen from '../../features/catalog/CategoryManagementScreen';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -32,6 +33,11 @@ const RootNavigator = () => {
         <Stack.Screen
           name="ProductForm"
           component={ProductFormScreen}
+        />
+
+        <Stack.Screen
+          name="Categories"
+          component={CategoryManagementScreen}
         />
       </Stack.Navigator>
     </NavigationContainer>

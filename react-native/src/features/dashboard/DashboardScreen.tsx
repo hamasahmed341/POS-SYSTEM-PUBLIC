@@ -74,6 +74,25 @@ const DashboardScreen = ({ navigation }: Props) => {
 
           <Text style={styles.moduleArrow}>›</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.moduleCard}
+          activeOpacity={0.75}
+          onPress={() => navigation.navigate('Categories')}
+        >
+          <View style={styles.categoryIcon}>
+            <Text style={styles.categoryIconText}>C</Text>
+          </View>
+
+          <View style={styles.moduleInformation}>
+            <Text style={styles.moduleTitle}>Categories</Text>
+            <Text style={styles.moduleDescription}>
+              Create, edit and deactivate product categories.
+            </Text>
+          </View>
+
+          <Text style={styles.moduleArrow}>›</Text>
+        </TouchableOpacity>
       </View>
     </ScreenContainer>
   );
@@ -144,6 +163,19 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: '500',
     color: theme.colors.success,
+  },
+  categoryIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#FFF7ED',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  categoryIconText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: theme.colors.warning,
   },
   moduleInformation: {
     flex: 1,

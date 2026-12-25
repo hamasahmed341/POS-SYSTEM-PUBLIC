@@ -5,4 +5,5 @@ export type RootStackParamList = {
   ProductForm: {
     productId?: number;
   } | undefined;
+  Categories: undefined;
 };
