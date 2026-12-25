@@ -4,11 +4,7 @@ export type SaleStatus =
   | 'cancelled'
   | 'refunded';
 
-export type PaymentMethod =
-  | 'cash'
-  | 'card'
-  | 'bank'
-  | 'other';
+export type PaymentMethod = 'cash' | 'card' | 'bank' | 'other';
 
 export interface Sale {
   id: number;

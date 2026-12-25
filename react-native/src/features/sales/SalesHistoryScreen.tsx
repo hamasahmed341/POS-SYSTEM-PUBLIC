@@ -42,7 +42,15 @@ const formatCurrency = (amount: number): string =>
   })}`;
 
 const formatDate = (value: string): string => {
-  const date = new Date(`${value.replace(' ', 'T')}Z`);
+  const normalized = value.includes('T')
+    ? value
+    : value.replace(' ', 'T');
+
+  const date = new Date(
+    /(?:Z|[+-]\d{2}:\d{2})$/.test(normalized)
+      ? normalized
+      : `${normalized}Z`,
+  );
 
   if (Number.isNaN(date.getTime())) {
     return value;
@@ -68,6 +76,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
   const [expandedSaleId, setExpandedSaleId] = useState<number | null>(null);
   const [items, setItems] = useState<SaleItem[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -184,7 +193,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
 
     const amount = parseAmount(paymentAmount);
 
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (amount <= 0) {
       Alert.alert(
         'Invalid amount',
         'Enter a payment amount greater than zero.',
@@ -324,7 +333,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
               <Text style={styles.emptyDescription}>
                 {search
                   ? 'Try another invoice number.'
-                  : 'Completed sales will appear here.'}
+                  : 'Recorded sales will appear here.'}
               </Text>
             </View>
           ) : (
@@ -412,15 +421,10 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                         />
                       ) : (
                         <>
-                          <Text style={styles.detailsTitle}>
-                            Items
-                          </Text>
+                          <Text style={styles.detailsTitle}>Items</Text>
 
                           {items.map(item => (
-                            <View
-                              key={item.id}
-                              style={styles.itemRow}
-                            >
+                            <View key={item.id} style={styles.itemRow}>
                               <View style={styles.itemInformation}>
                                 <Text style={styles.itemName}>
                                   {item.product_name}
@@ -440,36 +444,28 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                           <View style={styles.detailDivider} />
 
                           <View style={styles.detailRow}>
-                            <Text style={styles.detailLabel}>
-                              Subtotal
-                            </Text>
+                            <Text style={styles.detailLabel}>Subtotal</Text>
                             <Text style={styles.detailValue}>
                               {formatCurrency(sale.subtotal)}
                             </Text>
                           </View>
 
                           <View style={styles.detailRow}>
-                            <Text style={styles.detailLabel}>
-                              Discount
-                            </Text>
+                            <Text style={styles.detailLabel}>Discount</Text>
                             <Text style={styles.detailValue}>
                               {formatCurrency(sale.discount)}
                             </Text>
                           </View>
 
                           <View style={styles.detailRow}>
-                            <Text style={styles.detailLabel}>
-                              Tax
-                            </Text>
+                            <Text style={styles.detailLabel}>Tax</Text>
                             <Text style={styles.detailValue}>
                               {formatCurrency(sale.tax_amount)}
                             </Text>
                           </View>
 
                           <View style={styles.detailRow}>
-                            <Text style={styles.detailLabel}>
-                              Total
-                            </Text>
+                            <Text style={styles.detailLabel}>Total</Text>
                             <Text style={styles.detailValueStrong}>
                               {formatCurrency(sale.total_amount)}
                             </Text>
@@ -522,7 +518,8 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                                 </Text>
 
                                 <Text style={styles.remainingText}>
-                                  Remaining balance: {formatCurrency(sale.due_amount)}
+                                  Remaining balance:{' '}
+                                  {formatCurrency(sale.due_amount)}
                                 </Text>
 
                                 <TextInput
@@ -556,6 +553,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                                         onPress={() =>
                                           setPaymentMethod(method.value)
                                         }
+                                        activeOpacity={0.7}
                                       >
                                         <Text
                                           style={[
@@ -585,13 +583,11 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                                 <TouchableOpacity
                                   style={[
                                     styles.receiveButton,
-                                    savingPayment &&
-                                      styles.disabledButton,
+                                    savingPayment && styles.disabledButton,
                                   ]}
                                   disabled={savingPayment}
-                                  onPress={() =>
-                                    handleCollectPayment(sale)
-                                  }
+                                  onPress={() => handleCollectPayment(sale)}
+                                  activeOpacity={0.8}
                                 >
                                   {savingPayment ? (
                                     <ActivityIndicator

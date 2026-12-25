@@ -97,9 +97,7 @@ const create = async (
       const product = productResult.rows._array[0];
 
       if (!product || product.is_active !== 1) {
-        throw new Error(
-          `Active product not found: ${item.product_id}`,
-        );
+        throw new Error(`Active product not found: ${item.product_id}`);
       }
 
       if (product.stock_quantity < item.quantity) {
