@@ -1,3 +1,4 @@
+
 import React from 'react';
 import {
   ScrollView,
@@ -205,7 +206,7 @@ const DashboardScreen = ({ navigation }: Props) => {
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Settings</Text>
             <Text style={styles.sectionSubtitle}>
-              Configure your business information
+              Business details and data protection
             </Text>
           </View>
 
@@ -216,6 +217,15 @@ const DashboardScreen = ({ navigation }: Props) => {
             iconBackground="#F1F5F9"
             iconColor={theme.colors.secondary}
             onPress={() => navigation.navigate('BusinessProfile')}
+          />
+
+          <DashboardAction
+            title="Backup & Restore"
+            description="Save your shop data or restore a previous backup."
+            icon="↻"
+            iconBackground="#F0FDF4"
+            iconColor={theme.colors.success}
+            onPress={() => navigation.navigate('BackupRestore')}
           />
         </View>
 

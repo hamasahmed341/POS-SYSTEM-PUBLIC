@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -11,6 +12,7 @@ import NewSaleScreen from '../../features/sales/NewSaleScreen';
 import SalesHistoryScreen from '../../features/sales/SalesHistoryScreen';
 import ReportsScreen from '../../features/reports/ReportsScreen';
 import BusinessProfileScreen from '../../features/settings/BusinessProfileScreen';
+import BackupRestoreScreen from '../../features/settings/BackupRestoreScreen';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -67,6 +69,11 @@ const RootNavigator = () => {
         <Stack.Screen
           name="BusinessProfile"
           component={BusinessProfileScreen}
+        />
+
+        <Stack.Screen
+          name="BackupRestore"
+          component={BackupRestoreScreen}
         />
       </Stack.Navigator>
     </NavigationContainer>

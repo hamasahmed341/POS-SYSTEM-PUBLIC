@@ -1,3 +1,4 @@
+
 export type RootStackParamList = {
   Dashboard: undefined;
   Products: undefined;
@@ -10,4 +11,5 @@ export type RootStackParamList = {
   Sales: undefined;
   Reports: undefined;
   BusinessProfile: undefined;
+  BackupRestore: undefined;
 };
