@@ -1,10 +1,13 @@
 
 import database from '../connection/database';
+import type { SQLiteValue } from 'react-native-nitro-sqlite';
 import type {
   Sale,
   SaleItem,
   CreateSaleInput,
 } from '../../types/sale';
+
+type DatabaseRow<T> = T & Record<string, SQLiteValue>;
 
 interface SaleProduct {
   id: number;
@@ -69,14 +72,15 @@ const create = async (
         throw new Error('Item quantity must be greater than zero.');
       }
 
-      const productResult = await tx.executeAsync<SaleProduct>(
-        `SELECT id, name, sku, purchase_price,
-                selling_price, stock_quantity, is_active
-         FROM products
-         WHERE id = ?
-         LIMIT 1`,
-        [item.product_id],
-      );
+      const productResult =
+        await tx.executeAsync<DatabaseRow<SaleProduct>>(
+          `SELECT id, name, sku, purchase_price,
+                  selling_price, stock_quantity, is_active
+           FROM products
+           WHERE id = ?
+           LIMIT 1`,
+          [item.product_id],
+        );
 
       const product = productResult.rows._array[0];
 
@@ -144,7 +148,6 @@ const create = async (
     }
 
     const dueAmount = totalAmount - paidAmount;
-
     const status = dueAmount === 0 ? 'completed' : 'pending';
 
     const saleResult = await tx.executeAsync(
@@ -273,7 +276,7 @@ const create = async (
 };
 
 const getAll = async (): Promise<Sale[]> => {
-  const result = await database.executeAsync<Sale>(
+  const result = await database.executeAsync<DatabaseRow<Sale>>(
     'SELECT * FROM sales ORDER BY created_at DESC, id DESC',
   );
 
@@ -281,7 +284,7 @@ const getAll = async (): Promise<Sale[]> => {
 };
 
 const getById = async (id: number): Promise<Sale | null> => {
-  const result = await database.executeAsync<Sale>(
+  const result = await database.executeAsync<DatabaseRow<Sale>>(
     'SELECT * FROM sales WHERE id = ? LIMIT 1',
     [id],
   );
@@ -290,7 +293,7 @@ const getById = async (id: number): Promise<Sale | null> => {
 };
 
 const getItems = async (saleId: number): Promise<SaleItem[]> => {
-  const result = await database.executeAsync<SaleItem>(
+  const result = await database.executeAsync<DatabaseRow<SaleItem>>(
     `SELECT * FROM sale_items
      WHERE sale_id = ?
      ORDER BY id ASC`,
@@ -303,7 +306,7 @@ const getItems = async (saleId: number): Promise<SaleItem[]> => {
 const getByInvoiceNumber = async (
   invoiceNumber: string,
 ): Promise<Sale | null> => {
-  const result = await database.executeAsync<Sale>(
+  const result = await database.executeAsync<DatabaseRow<Sale>>(
     `SELECT * FROM sales
      WHERE invoice_number = ?
      LIMIT 1`,

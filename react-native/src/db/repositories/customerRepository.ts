@@ -1,13 +1,16 @@
 
 import database from '../connection/database';
+import type { SQLiteValue } from 'react-native-nitro-sqlite';
 import type {
   Customer,
   CreateCustomerInput,
   UpdateCustomerInput,
 } from '../../types/customer';
 
+type DatabaseRow<T> = T & Record<string, SQLiteValue>;
+
 const getAll = async (): Promise<Customer[]> => {
-  const result = await database.executeAsync<Customer>(
+  const result = await database.executeAsync<DatabaseRow<Customer>>(
     'SELECT * FROM customers ORDER BY name COLLATE NOCASE ASC',
   );
 
@@ -15,7 +18,7 @@ const getAll = async (): Promise<Customer[]> => {
 };
 
 const getById = async (id: number): Promise<Customer | null> => {
-  const result = await database.executeAsync<Customer>(
+  const result = await database.executeAsync<DatabaseRow<Customer>>(
     'SELECT * FROM customers WHERE id = ? LIMIT 1',
     [id],
   );
@@ -26,7 +29,7 @@ const getById = async (id: number): Promise<Customer | null> => {
 const search = async (keyword: string): Promise<Customer[]> => {
   const term = `%${keyword.trim()}%`;
 
-  const result = await database.executeAsync<Customer>(
+  const result = await database.executeAsync<DatabaseRow<Customer>>(
     `SELECT * FROM customers
      WHERE name LIKE ?
         OR phone LIKE ?

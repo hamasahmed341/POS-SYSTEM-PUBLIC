@@ -1,19 +1,23 @@
 
 import database from '../connection/database';
+import type { SQLiteValue } from 'react-native-nitro-sqlite';
 import type {
   InventoryMovement,
   AdjustStockInput,
 } from '../../types/inventory';
 
+type DatabaseRow<T> = T & Record<string, SQLiteValue>;
+
 const getMovements = async (
   productId: number,
 ): Promise<InventoryMovement[]> => {
-  const result = await database.executeAsync<InventoryMovement>(
-    `SELECT * FROM inventory_movements
-     WHERE product_id = ?
-     ORDER BY created_at DESC, id DESC`,
-    [productId],
-  );
+  const result =
+    await database.executeAsync<DatabaseRow<InventoryMovement>>(
+      `SELECT * FROM inventory_movements
+       WHERE product_id = ?
+       ORDER BY created_at DESC, id DESC`,
+      [productId],
+    );
 
   return result.rows._array;
 };
