@@ -274,6 +274,39 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
     }
   };
 
+  const performCancelSale = async (sale: Sale): Promise<void> => {
+    try {
+      setCancellingSaleId(sale.id);
+
+      await salesRepository.cancelUnpaidSale(sale.id);
+
+      const [updatedSales, updatedItems, updatedPayments] =
+        await Promise.all([
+          salesRepository.getAll(),
+          salesRepository.getItems(sale.id),
+          salesRepository.getPayments(sale.id),
+        ]);
+
+      setSales(updatedSales);
+      setItems(updatedItems);
+      setPayments(updatedPayments);
+
+      Alert.alert(
+        'Sale cancelled',
+        'The invoice has been cancelled and stock quantities have been restored.',
+      );
+    } catch (cancelError) {
+      Alert.alert(
+        'Unable to cancel sale',
+        cancelError instanceof Error
+          ? cancelError.message
+          : 'Please refresh and try again.',
+      );
+    } finally {
+      setCancellingSaleId(null);
+    }
+  };
+
   const handleCancelSale = (sale: Sale) => {
     if (
       cancellingSaleId !== null ||
@@ -301,40 +334,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
         {
           text: 'Cancel sale',
           style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              try {
-                setCancellingSaleId(sale.id);
-
-                await salesRepository.cancelUnpaidSale(sale.id);
-
-                const [updatedSales, updatedItems, updatedPayments] =
-                  await Promise.all([
-                    salesRepository.getAll(),
-                    salesRepository.getItems(sale.id),
-                    salesRepository.getPayments(sale.id),
-                  ]);
-
-                setSales(updatedSales);
-                setItems(updatedItems);
-                setPayments(updatedPayments);
-
-                Alert.alert(
-                  'Sale cancelled',
-                  'The invoice has been cancelled and stock quantities have been restored.',
-                );
-              } catch (cancelError) {
-                Alert.alert(
-                  'Unable to cancel sale',
-                  cancelError instanceof Error
-                    ? cancelError.message
-                    : 'Please refresh and try again.',
-                );
-              } finally {
-                setCancellingSaleId(null);
-              }
-            })();
-          },
+          onPress: () => performCancelSale(sale),
         },
       ],
     );
