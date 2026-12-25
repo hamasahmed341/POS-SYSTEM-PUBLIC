@@ -25,7 +25,19 @@ const getMovements = async (
 const adjustStock = async (
   input: AdjustStockInput,
 ): Promise<number> => {
-  if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
+  if (!Number.isInteger(input.product_id) || input.product_id <= 0) {
+    throw new Error('A valid product ID is required.');
+  }
+
+  if (!Number.isFinite(input.quantity)) {
+    throw new Error('Stock quantity must be a valid number.');
+  }
+
+  if (input.movement_type === 'adjustment') {
+    if (input.quantity === 0) {
+      throw new Error('Adjustment quantity cannot be zero.');
+    }
+  } else if (input.quantity <= 0) {
     throw new Error('Stock quantity must be greater than zero.');
   }
 
@@ -36,7 +48,9 @@ const adjustStock = async (
       is_active: number;
     }>(
       `SELECT id, stock_quantity, is_active
-       FROM products WHERE id = ? LIMIT 1`,
+       FROM products
+       WHERE id = ?
+       LIMIT 1`,
       [input.product_id],
     );
 
@@ -49,11 +63,18 @@ const adjustStock = async (
     const newQuantity =
       product.stock_quantity + input.quantity;
 
+    if (newQuantity < 0) {
+      throw new Error(
+        `Insufficient stock. Available: ${product.stock_quantity}. Requested change: ${input.quantity}.`,
+      );
+    }
+
     const updateResult = await tx.executeAsync(
       `UPDATE products
        SET stock_quantity = ?,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
+       WHERE id = ?
+         AND is_active = 1`,
       [newQuantity, input.product_id],
     );
 
@@ -88,7 +109,10 @@ const getStock = async (productId: number): Promise<number> => {
   const result = await database.executeAsync<{
     stock_quantity: number;
   }>(
-    'SELECT stock_quantity FROM products WHERE id = ? LIMIT 1',
+    `SELECT stock_quantity
+     FROM products
+     WHERE id = ?
+     LIMIT 1`,
     [productId],
   );
 

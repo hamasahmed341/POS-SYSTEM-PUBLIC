@@ -122,46 +122,71 @@ const create = async (
     throw new Error('Low stock threshold must be a non-negative number.');
   }
 
+  const initialStock = input.stock_quantity ?? 0;
+
   if (
-    input.stock_quantity !== undefined &&
-    (!Number.isFinite(input.stock_quantity) ||
-      input.stock_quantity < 0)
+    !Number.isFinite(initialStock) ||
+    initialStock < 0
   ) {
     throw new Error('Initial stock must be a non-negative number.');
   }
 
-  const result = await database.executeAsync(
-    `INSERT INTO products (
-      category_id,
-      name,
-      sku,
-      barcode,
-      description,
-      purchase_price,
-      selling_price,
-      stock_quantity,
-      low_stock_threshold,
-      unit
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      input.category_id ?? null,
-      name,
-      input.sku?.trim() || null,
-      input.barcode?.trim() || null,
-      input.description?.trim() || null,
-      input.purchase_price,
-      input.selling_price,
-      input.stock_quantity ?? 0,
-      input.low_stock_threshold ?? 0,
-      input.unit ?? 'piece',
-    ],
-  );
+  return database.transaction(async tx => {
+    const result = await tx.executeAsync(
+      `INSERT INTO products (
+        category_id,
+        name,
+        sku,
+        barcode,
+        description,
+        purchase_price,
+        selling_price,
+        stock_quantity,
+        low_stock_threshold,
+        unit
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.category_id ?? null,
+        name,
+        input.sku?.trim() || null,
+        input.barcode?.trim() || null,
+        input.description?.trim() || null,
+        input.purchase_price,
+        input.selling_price,
+        initialStock,
+        input.low_stock_threshold ?? 0,
+        input.unit ?? 'piece',
+      ],
+    );
 
-  if (!result.insertId) {
-    throw new Error('Failed to create product.');
-  }
+    const productId = result.insertId;
 
-  return result.insertId;
+    if (!productId) {
+      throw new Error('Failed to create product.');
+    }
+
+    if (initialStock > 0) {
+      const movementResult = await tx.executeAsync(
+        `INSERT INTO inventory_movements (
+          product_id,
+          movement_type,
+          quantity,
+          notes
+        ) VALUES (?, 'opening', ?, ?)`,
+        [
+          productId,
+          initialStock,
+          'Initial stock when product was created.',
+        ],
+      );
+
+      if (!movementResult.insertId) {
+        throw new Error('Failed to record opening stock movement.');
+      }
+    }
+
+    return productId;
+  });
 };
 
 const update = async (
@@ -233,18 +258,6 @@ const update = async (
 
     fields.push('low_stock_threshold = ?');
     values.push(input.low_stock_threshold);
-  }
-
-  if (input.stock_quantity !== undefined) {
-    if (
-      !Number.isFinite(input.stock_quantity) ||
-      input.stock_quantity < 0
-    ) {
-      throw new Error('Stock quantity must be a non-negative number.');
-    }
-
-    fields.push('stock_quantity = ?');
-    values.push(input.stock_quantity);
   }
 
   if (input.unit !== undefined) {

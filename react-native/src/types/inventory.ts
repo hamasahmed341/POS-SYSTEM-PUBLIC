@@ -19,7 +19,13 @@ export interface InventoryMovement {
 
 export interface AdjustStockInput {
   product_id: number;
+
+  /**
+   * For opening, purchase, and return: positive quantity.
+   * For adjustment: positive to add stock, negative to remove stock.
+   */
   quantity: number;
+
   movement_type: 'opening' | 'purchase' | 'adjustment' | 'return';
   notes?: string | null;
 }

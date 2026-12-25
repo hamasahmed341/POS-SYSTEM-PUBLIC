@@ -46,7 +46,6 @@ export interface UpdateProductInput {
   description?: string | null;
   purchase_price?: number;
   selling_price?: number;
-  stock_quantity?: number;
   low_stock_threshold?: number;
   unit?: ProductUnit;
   is_active?: boolean;
