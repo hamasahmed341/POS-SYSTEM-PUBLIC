@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -7,6 +6,7 @@ import DashboardScreen from '../../features/dashboard/DashboardScreen';
 import ProductListScreen from '../../features/catalog/ProductListScreen';
 import ProductFormScreen from '../../features/catalog/ProductFormScreen';
 import CategoryManagementScreen from '../../features/catalog/CategoryManagementScreen';
+import InventoryManagementScreen from '../../features/inventory/InventoryManagementScreen';
 import NewSaleScreen from '../../features/sales/NewSaleScreen';
 import SalesHistoryScreen from '../../features/sales/SalesHistoryScreen';
 import type { RootStackParamList } from './types';
@@ -50,6 +50,11 @@ const RootNavigator = () => {
         <Stack.Screen
           name="Categories"
           component={CategoryManagementScreen}
+        />
+
+        <Stack.Screen
+          name="Inventory"
+          component={InventoryManagementScreen}
         />
       </Stack.Navigator>
     </NavigationContainer>

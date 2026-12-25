@@ -1,4 +1,3 @@
-
 export type RootStackParamList = {
   Dashboard: undefined;
   Products: undefined;
@@ -6,6 +5,7 @@ export type RootStackParamList = {
     productId?: number;
   } | undefined;
   Categories: undefined;
+  Inventory: undefined;
   NewSale: undefined;
   Sales: undefined;
 };

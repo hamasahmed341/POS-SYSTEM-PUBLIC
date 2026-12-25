@@ -1,4 +1,3 @@
-
 import React from 'react';
 import {
   StyleSheet,
@@ -124,6 +123,25 @@ const DashboardScreen = ({ navigation }: Props) => {
             <Text style={styles.moduleTitle}>Categories</Text>
             <Text style={styles.moduleDescription}>
               Organize products into categories.
+            </Text>
+          </View>
+
+          <Text style={styles.moduleArrow}>›</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.moduleCard}
+          activeOpacity={0.75}
+          onPress={() => navigation.navigate('Inventory')}
+        >
+          <View style={styles.inventoryIcon}>
+            <Text style={styles.inventoryIconText}>I</Text>
+          </View>
+
+          <View style={styles.moduleInformation}>
+            <Text style={styles.moduleTitle}>Inventory</Text>
+            <Text style={styles.moduleDescription}>
+              Update stock and review inventory movements.
             </Text>
           </View>
 
@@ -265,6 +283,19 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: '#7C3AED',
+  },
+  inventoryIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#ECFEFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  inventoryIconText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#0891B2',
   },
   moduleInformation: {
     flex: 1,
