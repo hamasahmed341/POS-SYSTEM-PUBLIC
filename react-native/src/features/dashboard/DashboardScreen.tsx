@@ -24,6 +24,9 @@ const DashboardScreen = ({ navigation }: Props) => {
         <View>
           <Text style={styles.greeting}>Welcome to</Text>
           <Text style={styles.title}>DastakPOS</Text>
+          <Text style={styles.subtitle}>
+            Manage your shop with ease.
+          </Text>
         </View>
       </View>
 
@@ -110,6 +113,11 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '700',
     color: theme.colors.text,
+    marginTop: theme.spacing.xs,
+  },
+  subtitle: {
+    fontSize: 13,
+    color: theme.colors.textSecondary,
     marginTop: theme.spacing.xs,
   },
   content: {
