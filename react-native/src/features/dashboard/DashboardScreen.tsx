@@ -1,5 +1,7 @@
+
 import React from 'react';
 import {
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -16,305 +18,410 @@ type Props = NativeStackScreenProps<
   'Dashboard'
 >;
 
-const DashboardScreen = ({ navigation }: Props) => {
+interface DashboardActionProps {
+  title: string;
+  description: string;
+  icon: string;
+  iconBackground: string;
+  iconColor: string;
+  onPress: () => void;
+}
+
+const DashboardAction = ({
+  title,
+  description,
+  icon,
+  iconBackground,
+  iconColor,
+  onPress,
+}: DashboardActionProps) => {
   return (
-    <ScreenContainer>
-      <View style={styles.header}>
-        <Text style={styles.greeting}>Welcome to</Text>
-        <Text style={styles.title}>DastakPOS</Text>
-        <Text style={styles.subtitle}>
-          Simple and fast shop management.
+    <TouchableOpacity
+      style={styles.actionCard}
+      activeOpacity={0.75}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${description}`}
+    >
+      <View
+        style={[
+          styles.actionIcon,
+          { backgroundColor: iconBackground },
+        ]}
+      >
+        <Text style={[styles.actionIconText, { color: iconColor }]}>
+          {icon}
         </Text>
       </View>
 
-      <TouchableOpacity
-        style={styles.newSaleCard}
-        activeOpacity={0.85}
-        onPress={() => navigation.navigate('NewSale')}
+      <View style={styles.actionInformation}>
+        <Text style={styles.actionTitle}>{title}</Text>
+        <Text style={styles.actionDescription}>
+          {description}
+        </Text>
+      </View>
+
+      <View style={styles.arrowContainer}>
+        <Text style={styles.actionArrow}>›</Text>
+      </View>
+    </TouchableOpacity>
+  );
+};
+
+const DashboardScreen = ({ navigation }: Props) => {
+  return (
+    <ScreenContainer style={styles.screen}>
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
       >
-        <View style={styles.saleIcon}>
-          <Text style={styles.saleIconText}>+</Text>
+        <View style={styles.topHeader}>
+          <View>
+            <Text style={styles.brandLabel}>POINT OF SALE</Text>
+            <Text style={styles.brandName}>DastakPOS</Text>
+          </View>
+
+          <View style={styles.brandBadge}>
+            <Text style={styles.brandBadgeText}>POS</Text>
+          </View>
         </View>
 
-        <View style={styles.saleInformation}>
-          <Text style={styles.saleTitle}>New Sale</Text>
-          <Text style={styles.saleDescription}>
-            Start a sale, add products and receive payment.
+        <View style={styles.welcomeSection}>
+          <Text style={styles.welcomeTitle}>Your shop,</Text>
+          <Text style={styles.welcomeHighlight}>
+            made simpler.
+          </Text>
+          <Text style={styles.welcomeDescription}>
+            Manage sales, products and inventory from one place.
           </Text>
         </View>
 
-        <Text style={styles.saleArrow}>›</Text>
-      </TouchableOpacity>
-
-      <View style={styles.modulesSection}>
-        <Text style={styles.sectionTitle}>Sales</Text>
-
         <TouchableOpacity
-          style={styles.moduleCard}
-          activeOpacity={0.75}
-          onPress={() => navigation.navigate('Sales')}
+          style={styles.newSaleCard}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('NewSale')}
+          accessibilityRole="button"
+          accessibilityLabel="Start a new sale"
         >
-          <View style={styles.historyIcon}>
-            <Text style={styles.historyIconText}>H</Text>
+          <View style={styles.saleContent}>
+            <View style={styles.saleIcon}>
+              <Text style={styles.saleIconText}>+</Text>
+            </View>
+
+            <View style={styles.saleInformation}>
+              <Text style={styles.saleEyebrow}>QUICK ACTION</Text>
+              <Text style={styles.saleTitle}>New Sale</Text>
+              <Text style={styles.saleDescription}>
+                Start billing and receive payment.
+              </Text>
+            </View>
           </View>
 
-          <View style={styles.moduleInformation}>
-            <Text style={styles.moduleTitle}>Sales history</Text>
-            <Text style={styles.moduleDescription}>
-              View invoices, payments and previous transactions.
+          <View style={styles.saleFooter}>
+            <Text style={styles.saleFooterText}>
+              Start a transaction
+            </Text>
+            <Text style={styles.saleArrow}>→</Text>
+          </View>
+        </TouchableOpacity>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Sales</Text>
+            <Text style={styles.sectionSubtitle}>
+              Transactions and billing
             </Text>
           </View>
 
-          <Text style={styles.moduleArrow}>›</Text>
-        </TouchableOpacity>
-      </View>
+          <DashboardAction
+            title="Sales history"
+            description="View invoices, payments and previous sales."
+            icon="↗"
+            iconBackground="#F5F3FF"
+            iconColor="#7C3AED"
+            onPress={() => navigation.navigate('Sales')}
+          />
+        </View>
 
-      <View style={styles.modulesSection}>
-        <Text style={styles.sectionTitle}>Manage your shop</Text>
-
-        <TouchableOpacity
-          style={styles.moduleCard}
-          activeOpacity={0.75}
-          onPress={() => navigation.navigate('Products')}
-        >
-          <View style={styles.moduleIcon}>
-            <Text style={styles.moduleIconText}>P</Text>
-          </View>
-
-          <View style={styles.moduleInformation}>
-            <Text style={styles.moduleTitle}>Products</Text>
-            <Text style={styles.moduleDescription}>
-              View and manage your product catalog.
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>
+              Manage your shop
+            </Text>
+            <Text style={styles.sectionSubtitle}>
+              Products and stock management
             </Text>
           </View>
 
-          <Text style={styles.moduleArrow}>›</Text>
-        </TouchableOpacity>
+          <DashboardAction
+            title="Products"
+            description="View and manage your product catalog."
+            icon="▦"
+            iconBackground="#EFF6FF"
+            iconColor={theme.colors.primary}
+            onPress={() => navigation.navigate('Products')}
+          />
 
-        <TouchableOpacity
-          style={styles.moduleCard}
-          activeOpacity={0.75}
-          onPress={() => navigation.navigate('ProductForm')}
-        >
-          <View style={styles.addIcon}>
-            <Text style={styles.addIconText}>+</Text>
-          </View>
+          <DashboardAction
+            title="Add product"
+            description="Add a product with price and opening stock."
+            icon="+"
+            iconBackground="#F0FDF4"
+            iconColor={theme.colors.success}
+            onPress={() => navigation.navigate('ProductForm')}
+          />
 
-          <View style={styles.moduleInformation}>
-            <Text style={styles.moduleTitle}>Add product</Text>
-            <Text style={styles.moduleDescription}>
-              Add a product with pricing and opening stock.
-            </Text>
-          </View>
+          <DashboardAction
+            title="Categories"
+            description="Organize products into categories."
+            icon="▤"
+            iconBackground="#FFF7ED"
+            iconColor={theme.colors.warning}
+            onPress={() => navigation.navigate('Categories')}
+          />
 
-          <Text style={styles.moduleArrow}>›</Text>
-        </TouchableOpacity>
+          <DashboardAction
+            title="Inventory"
+            description="Update stock and review stock movements."
+            icon="▥"
+            iconBackground="#ECFEFF"
+            iconColor="#0891B2"
+            onPress={() => navigation.navigate('Inventory')}
+          />
+        </View>
 
-        <TouchableOpacity
-          style={styles.moduleCard}
-          activeOpacity={0.75}
-          onPress={() => navigation.navigate('Categories')}
-        >
-          <View style={styles.categoryIcon}>
-            <Text style={styles.categoryIconText}>C</Text>
-          </View>
-
-          <View style={styles.moduleInformation}>
-            <Text style={styles.moduleTitle}>Categories</Text>
-            <Text style={styles.moduleDescription}>
-              Organize products into categories.
-            </Text>
-          </View>
-
-          <Text style={styles.moduleArrow}>›</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.moduleCard}
-          activeOpacity={0.75}
-          onPress={() => navigation.navigate('Inventory')}
-        >
-          <View style={styles.inventoryIcon}>
-            <Text style={styles.inventoryIconText}>I</Text>
-          </View>
-
-          <View style={styles.moduleInformation}>
-            <Text style={styles.moduleTitle}>Inventory</Text>
-            <Text style={styles.moduleDescription}>
-              Update stock and review inventory movements.
-            </Text>
-          </View>
-
-          <Text style={styles.moduleArrow}>›</Text>
-        </TouchableOpacity>
-      </View>
+        <View style={styles.footer}>
+          <View style={styles.footerLine} />
+          <Text style={styles.footerText}>
+            DastakPOS · Simple shop management
+          </Text>
+        </View>
+      </ScrollView>
     </ScreenContainer>
   );
 };
 
 const styles = StyleSheet.create({
-  header: {
-    paddingTop: theme.spacing.xl,
-    paddingBottom: theme.spacing.xxl,
+  screen: {
+    padding: 0,
   },
-  greeting: {
-    fontSize: 14,
-    color: theme.colors.textSecondary,
+  scrollView: {
+    flex: 1,
   },
-  title: {
-    fontSize: 30,
-    fontWeight: '800',
-    color: theme.colors.text,
-    marginTop: theme.spacing.xs,
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: theme.spacing.lg,
+    paddingTop: theme.spacing.lg,
+    paddingBottom: 40,
   },
-  subtitle: {
-    fontSize: 13,
-    color: theme.colors.textSecondary,
-    marginTop: theme.spacing.xs,
-  },
-  newSaleCard: {
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: theme.colors.primary,
-    borderRadius: 18,
-    padding: theme.spacing.lg,
-    minHeight: 112,
+    justifyContent: 'space-between',
+    marginBottom: theme.spacing.xxl,
   },
-  saleIcon: {
-    width: 48,
-    height: 48,
+  brandLabel: {
+    color: theme.colors.textSecondary,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 2,
+  },
+  brandName: {
+    color: theme.colors.text,
+    fontSize: 22,
+    fontWeight: '800',
+    marginTop: 3,
+  },
+  brandBadge: {
+    width: 44,
+    height: 44,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: theme.colors.secondary,
+    alignItems: 'center',
     justifyContent: 'center',
+  },
+  brandBadgeText: {
+    color: theme.colors.white,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  welcomeSection: {
+    marginBottom: theme.spacing.xl,
+  },
+  welcomeTitle: {
+    color: theme.colors.text,
+    fontSize: 27,
+    fontWeight: '700',
+    lineHeight: 34,
+  },
+  welcomeHighlight: {
+    color: theme.colors.primary,
+    fontSize: 29,
+    fontWeight: '800',
+    lineHeight: 36,
+  },
+  welcomeDescription: {
+    color: theme.colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: theme.spacing.sm,
+    maxWidth: 290,
+  },
+  newSaleCard: {
+    backgroundColor: theme.colors.primary,
+    borderRadius: 20,
+    padding: theme.spacing.lg,
+    marginBottom: theme.spacing.xxl,
+    elevation: 3,
+    shadowColor: '#1D4ED8',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+  },
+  saleContent: {
+    flexDirection: 'row',
     alignItems: 'center',
   },
+  saleIcon: {
+    width: 50,
+    height: 50,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   saleIconText: {
-    fontSize: 30,
-    fontWeight: '500',
     color: theme.colors.white,
+    fontSize: 32,
+    fontWeight: '400',
+    lineHeight: 36,
   },
   saleInformation: {
     flex: 1,
     marginLeft: theme.spacing.md,
   },
+  saleEyebrow: {
+    color: '#DBEAFE',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
   saleTitle: {
-    fontSize: 19,
-    fontWeight: '700',
     color: theme.colors.white,
+    fontSize: 21,
+    fontWeight: '800',
+    marginTop: 3,
   },
   saleDescription: {
-    fontSize: 12,
-    lineHeight: 18,
     color: '#DBEAFE',
-    marginTop: theme.spacing.xs,
+    fontSize: 11,
+    lineHeight: 17,
+    marginTop: 3,
+  },
+  saleFooter: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.2)',
+    marginTop: theme.spacing.lg,
+    paddingTop: theme.spacing.md,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  saleFooterText: {
+    color: theme.colors.white,
+    fontSize: 12,
+    fontWeight: '700',
   },
   saleArrow: {
-    fontSize: 30,
     color: theme.colors.white,
-    marginLeft: theme.spacing.sm,
-  },
-  modulesSection: {
-    marginTop: theme.spacing.xxl,
-  },
-  sectionTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '700',
-    color: theme.colors.text,
+  },
+  section: {
+    marginBottom: theme.spacing.xxl,
+  },
+  sectionHeader: {
     marginBottom: theme.spacing.sm,
   },
-  moduleCard: {
+  sectionTitle: {
+    color: theme.colors.text,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  sectionSubtitle: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  actionCard: {
+    minHeight: 82,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: 14,
-    padding: theme.spacing.lg,
-    marginTop: theme.spacing.md,
+    borderRadius: 15,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.md,
+    marginTop: theme.spacing.sm,
   },
-  moduleIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#EFF6FF',
-    justifyContent: 'center',
+  actionIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 13,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  moduleIconText: {
-    fontSize: 18,
+  actionIconText: {
+    fontSize: 23,
     fontWeight: '700',
-    color: theme.colors.primary,
   },
-  addIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#F0FDF4',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  addIconText: {
-    fontSize: 26,
-    fontWeight: '500',
-    color: theme.colors.success,
-  },
-  categoryIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#FFF7ED',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  categoryIconText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: theme.colors.warning,
-  },
-  historyIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#F5F3FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  historyIconText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#7C3AED',
-  },
-  inventoryIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#ECFEFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  inventoryIconText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0891B2',
-  },
-  moduleInformation: {
+  actionInformation: {
     flex: 1,
     marginLeft: theme.spacing.md,
+    paddingRight: theme.spacing.sm,
   },
-  moduleTitle: {
-    fontSize: 15,
-    fontWeight: '600',
+  actionTitle: {
     color: theme.colors.text,
+    fontSize: 14,
+    fontWeight: '700',
   },
-  moduleDescription: {
-    fontSize: 12,
+  actionDescription: {
     color: theme.colors.textSecondary,
-    marginTop: theme.spacing.xs,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 4,
   },
-  moduleArrow: {
-    fontSize: 28,
+  arrowContainer: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: theme.colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionArrow: {
     color: theme.colors.textSecondary,
-    marginLeft: theme.spacing.sm,
+    fontSize: 22,
+    lineHeight: 25,
+  },
+  footer: {
+    alignItems: 'center',
+    marginTop: theme.spacing.sm,
+  },
+  footerLine: {
+    height: 1,
+    width: '100%',
+    backgroundColor: theme.colors.border,
+    marginBottom: theme.spacing.md,
+  },
+  footerText: {
+    color: theme.colors.textSecondary,
+    fontSize: 10,
   },
 });
 
