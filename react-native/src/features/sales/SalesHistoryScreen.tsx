@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -84,6 +85,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [savingPayment, setSavingPayment] = useState(false);
   const [printingSaleId, setPrintingSaleId] = useState<number | null>(null);
+  const [cancellingSaleId, setCancellingSaleId] = useState<number | null>(null);
   const [error, setError] = useState('');
 
   const [paymentAmount, setPaymentAmount] = useState('');
@@ -272,6 +274,72 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
     }
   };
 
+  const handleCancelSale = (sale: Sale) => {
+    if (
+      cancellingSaleId !== null ||
+      sale.paid_amount > 0 ||
+      sale.status === 'cancelled' ||
+      sale.status === 'refunded'
+    ) {
+      return;
+    }
+
+    Alert.alert(
+      'Cancel this sale?',
+      [
+        `Invoice: ${sale.invoice_number}`,
+        `Amount: ${formatCurrency(sale.total_amount)}`,
+        '',
+        'This will cancel the invoice and restore its sold quantities to product stock.',
+        'This action cannot be undone.',
+      ].join('\n'),
+      [
+        {
+          text: 'Keep sale',
+          style: 'cancel',
+        },
+        {
+          text: 'Cancel sale',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              try {
+                setCancellingSaleId(sale.id);
+
+                await salesRepository.cancelUnpaidSale(sale.id);
+
+                const [updatedSales, updatedItems, updatedPayments] =
+                  await Promise.all([
+                    salesRepository.getAll(),
+                    salesRepository.getItems(sale.id),
+                    salesRepository.getPayments(sale.id),
+                  ]);
+
+                setSales(updatedSales);
+                setItems(updatedItems);
+                setPayments(updatedPayments);
+
+                Alert.alert(
+                  'Sale cancelled',
+                  'The invoice has been cancelled and stock quantities have been restored.',
+                );
+              } catch (cancelError) {
+                Alert.alert(
+                  'Unable to cancel sale',
+                  cancelError instanceof Error
+                    ? cancelError.message
+                    : 'Please refresh and try again.',
+                );
+              } finally {
+                setCancellingSaleId(null);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <ScreenContainer style={styles.screen}>
       <View style={styles.header}>
@@ -363,6 +431,11 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
             filteredSales.map(sale => {
               const expanded = expandedSaleId === sale.id;
               const printing = printingSaleId === sale.id;
+              const cancelling = cancellingSaleId === sale.id;
+              const canCancel =
+                sale.paid_amount <= 0 &&
+                sale.status !== 'cancelled' &&
+                sale.status !== 'refunded';
 
               return (
                 <View key={sale.id} style={styles.saleCard}>
@@ -464,6 +537,31 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                               </Text>
                             )}
                           </TouchableOpacity>
+
+                          {canCancel && (
+                            <TouchableOpacity
+                              style={[
+                                styles.cancelButton,
+                                cancelling && styles.disabledButton,
+                              ]}
+                              onPress={() => handleCancelSale(sale)}
+                              disabled={
+                                cancelling ||
+                                cancellingSaleId !== null
+                              }
+                              activeOpacity={0.8}
+                            >
+                              {cancelling ? (
+                                <ActivityIndicator
+                                  color={theme.colors.danger}
+                                />
+                              ) : (
+                                <Text style={styles.cancelButtonText}>
+                                  Cancel unpaid sale
+                                </Text>
+                              )}
+                            </TouchableOpacity>
+                          )}
 
                           <Text style={styles.detailsTitle}>Items</Text>
 
@@ -901,10 +999,25 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: theme.spacing.lg,
+    marginBottom: theme.spacing.sm,
   },
   printButtonText: {
     color: theme.colors.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  cancelButton: {
+    minHeight: 44,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: theme.spacing.lg,
+  },
+  cancelButtonText: {
+    color: theme.colors.danger,
     fontSize: 12,
     fontWeight: '700',
   },

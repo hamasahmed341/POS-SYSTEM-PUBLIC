@@ -1,3 +1,4 @@
+
 import database from '../connection/database';
 import type { SQLiteValue } from 'react-native-nitro-sqlite';
 
@@ -369,6 +370,124 @@ const collectPayment = async (
   });
 };
 
+const cancelUnpaidSale = async (saleId: number): Promise<void> => {
+  if (!Number.isInteger(saleId) || saleId <= 0) {
+    throw new Error('A valid sale ID is required.');
+  }
+
+  await database.transaction(async tx => {
+    const saleResult = await tx.executeAsync<DatabaseRow<Sale>>(
+      `SELECT *
+       FROM sales
+       WHERE id = ?
+       LIMIT 1`,
+      [saleId],
+    );
+
+    const sale = saleResult.rows._array[0];
+
+    if (!sale) {
+      throw new Error('Sale not found.');
+    }
+
+    if (sale.status === 'cancelled' || sale.status === 'refunded') {
+      throw new Error('This sale has already been closed.');
+    }
+
+    if (sale.paid_amount > 0) {
+      throw new Error(
+        'This sale has received payment. Paid sales cannot be cancelled here.',
+      );
+    }
+
+    const paymentResult = await tx.executeAsync<{
+      payment_count: number;
+    }>(
+      `SELECT COUNT(*) AS payment_count
+       FROM payments
+       WHERE sale_id = ?`,
+      [saleId],
+    );
+
+    const paymentCount =
+      paymentResult.rows._array[0]?.payment_count ?? 0;
+
+    if (paymentCount > 0) {
+      throw new Error(
+        'This sale has payment records and cannot be cancelled as unpaid.',
+      );
+    }
+
+    const itemsResult = await tx.executeAsync<
+      DatabaseRow<SaleItem>
+    >(
+      `SELECT *
+       FROM sale_items
+       WHERE sale_id = ?
+       ORDER BY id ASC`,
+      [saleId],
+    );
+
+    const saleItems = itemsResult.rows._array;
+
+    if (saleItems.length === 0) {
+      throw new Error('No sale items were found for this invoice.');
+    }
+
+    for (const item of saleItems) {
+      if (!item.product_id) {
+        continue;
+      }
+
+      const stockResult = await tx.executeAsync(
+        `UPDATE products
+         SET stock_quantity = stock_quantity + ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [item.quantity, item.product_id],
+      );
+
+      if (stockResult.rowsAffected === 0) {
+        throw new Error(
+          `Unable to restore stock for ${item.product_name}.`,
+        );
+      }
+
+      await tx.executeAsync(
+        `INSERT INTO inventory_movements (
+          product_id,
+          movement_type,
+          quantity,
+          reference_type,
+          reference_id,
+          notes
+        ) VALUES (?, 'return', ?, 'sale_cancellation', ?, ?)`,
+        [
+          item.product_id,
+          item.quantity,
+          saleId,
+          `Stock restored after cancelling invoice ${sale.invoice_number}`,
+        ],
+      );
+    }
+
+    const updateResult = await tx.executeAsync(
+      `UPDATE sales
+       SET status = 'cancelled',
+           due_amount = 0,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?
+         AND status NOT IN ('cancelled', 'refunded')
+         AND paid_amount = 0`,
+      [saleId],
+    );
+
+    if (updateResult.rowsAffected === 0) {
+      throw new Error('Sale could not be cancelled. Refresh and try again.');
+    }
+  });
+};
+
 const getAll = async (): Promise<Sale[]> => {
   const result = await database.executeAsync<DatabaseRow<Sale>>(
     'SELECT * FROM sales ORDER BY created_at DESC, id DESC',
@@ -435,6 +554,7 @@ const getPendingSales = async (): Promise<Sale[]> => {
 const salesRepository = {
   create,
   collectPayment,
+  cancelUnpaidSale,
   getAll,
   getById,
   getItems,
