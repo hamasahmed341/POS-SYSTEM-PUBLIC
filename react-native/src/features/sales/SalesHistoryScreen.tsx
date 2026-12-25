@@ -14,6 +14,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import ScreenContainer from '../../components/common/ScreenContainer';
 import { salesRepository } from '../../db/repositories';
+import receiptPrinter from '../../services/printer/receiptPrinter';
 import type {
   Payment,
   PaymentMethod,
@@ -82,6 +83,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
   const [refreshing, setRefreshing] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [savingPayment, setSavingPayment] = useState(false);
+  const [printingSaleId, setPrintingSaleId] = useState<number | null>(null);
   const [error, setError] = useState('');
 
   const [paymentAmount, setPaymentAmount] = useState('');
@@ -183,6 +185,27 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
       );
     } finally {
       setDetailsLoading(false);
+    }
+  };
+
+  const handlePrintReceipt = async (sale: Sale) => {
+    if (printingSaleId !== null) {
+      return;
+    }
+
+    try {
+      setPrintingSaleId(sale.id);
+
+      await receiptPrinter.printSaleReceipt(sale.id);
+    } catch (printError) {
+      Alert.alert(
+        'Unable to print receipt',
+        printError instanceof Error
+          ? printError.message
+          : 'Please try again.',
+      );
+    } finally {
+      setPrintingSaleId(null);
     }
   };
 
@@ -339,6 +362,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
           ) : (
             filteredSales.map(sale => {
               const expanded = expandedSaleId === sale.id;
+              const printing = printingSaleId === sale.id;
 
               return (
                 <View key={sale.id} style={styles.saleCard}>
@@ -421,6 +445,26 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                         />
                       ) : (
                         <>
+                          <TouchableOpacity
+                            style={[
+                              styles.printButton,
+                              printing && styles.disabledButton,
+                            ]}
+                            onPress={() => handlePrintReceipt(sale)}
+                            disabled={printing || printingSaleId !== null}
+                            activeOpacity={0.8}
+                          >
+                            {printing ? (
+                              <ActivityIndicator
+                                color={theme.colors.white}
+                              />
+                            ) : (
+                              <Text style={styles.printButtonText}>
+                                Print receipt
+                              </Text>
+                            )}
+                          </TouchableOpacity>
+
                           <Text style={styles.detailsTitle}>Items</Text>
 
                           {items.map(item => (
@@ -851,6 +895,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: theme.spacing.sm,
   },
+  printButton: {
+    minHeight: 44,
+    backgroundColor: theme.colors.primary,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: theme.spacing.lg,
+  },
+  printButtonText: {
+    color: theme.colors.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
   itemRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -976,9 +1036,6 @@ const styles = StyleSheet.create({
     color: theme.colors.white,
     fontSize: 13,
     fontWeight: '700',
-  },
-  disabledButton: {
-    opacity: 0.6,
   },
 });
 
