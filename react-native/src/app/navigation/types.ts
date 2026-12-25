@@ -6,4 +6,6 @@ export type RootStackParamList = {
     productId?: number;
   } | undefined;
   Categories: undefined;
+  NewSale: undefined;
+  Sales: undefined;
 };

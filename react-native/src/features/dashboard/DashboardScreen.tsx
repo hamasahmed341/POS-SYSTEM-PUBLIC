@@ -21,24 +21,57 @@ const DashboardScreen = ({ navigation }: Props) => {
   return (
     <ScreenContainer>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.greeting}>Welcome to</Text>
-          <Text style={styles.title}>DastakPOS</Text>
-          <Text style={styles.subtitle}>
-            Manage your shop with ease.
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.content}>
-        <Text style={styles.sectionTitle}>Dashboard</Text>
-        <Text style={styles.description}>
-          Your business overview will appear here.
+        <Text style={styles.greeting}>Welcome to</Text>
+        <Text style={styles.title}>DastakPOS</Text>
+        <Text style={styles.subtitle}>
+          Simple and fast shop management.
         </Text>
       </View>
 
+      <TouchableOpacity
+        style={styles.newSaleCard}
+        activeOpacity={0.85}
+        onPress={() => navigation.navigate('NewSale')}
+      >
+        <View style={styles.saleIcon}>
+          <Text style={styles.saleIconText}>+</Text>
+        </View>
+
+        <View style={styles.saleInformation}>
+          <Text style={styles.saleTitle}>New Sale</Text>
+          <Text style={styles.saleDescription}>
+            Start a sale, add products and receive payment.
+          </Text>
+        </View>
+
+        <Text style={styles.saleArrow}>›</Text>
+      </TouchableOpacity>
+
       <View style={styles.modulesSection}>
-        <Text style={styles.sectionTitle}>Business management</Text>
+        <Text style={styles.sectionTitle}>Sales</Text>
+
+        <TouchableOpacity
+          style={styles.moduleCard}
+          activeOpacity={0.75}
+          onPress={() => navigation.navigate('Sales')}
+        >
+          <View style={styles.historyIcon}>
+            <Text style={styles.historyIconText}>H</Text>
+          </View>
+
+          <View style={styles.moduleInformation}>
+            <Text style={styles.moduleTitle}>Sales history</Text>
+            <Text style={styles.moduleDescription}>
+              View invoices, payments and previous transactions.
+            </Text>
+          </View>
+
+          <Text style={styles.moduleArrow}>›</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.modulesSection}>
+        <Text style={styles.sectionTitle}>Manage your shop</Text>
 
         <TouchableOpacity
           style={styles.moduleCard}
@@ -71,7 +104,7 @@ const DashboardScreen = ({ navigation }: Props) => {
           <View style={styles.moduleInformation}>
             <Text style={styles.moduleTitle}>Add product</Text>
             <Text style={styles.moduleDescription}>
-              Create a product with pricing and opening stock.
+              Add a product with pricing and opening stock.
             </Text>
           </View>
 
@@ -90,7 +123,7 @@ const DashboardScreen = ({ navigation }: Props) => {
           <View style={styles.moduleInformation}>
             <Text style={styles.moduleTitle}>Categories</Text>
             <Text style={styles.moduleDescription}>
-              Create, edit and deactivate product categories.
+              Organize products into categories.
             </Text>
           </View>
 
@@ -103,15 +136,16 @@ const DashboardScreen = ({ navigation }: Props) => {
 
 const styles = StyleSheet.create({
   header: {
-    paddingVertical: theme.spacing.xl,
+    paddingTop: theme.spacing.xl,
+    paddingBottom: theme.spacing.xxl,
   },
   greeting: {
     fontSize: 14,
     color: theme.colors.textSecondary,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '700',
+    fontSize: 30,
+    fontWeight: '800',
     color: theme.colors.text,
     marginTop: theme.spacing.xs,
   },
@@ -120,21 +154,55 @@ const styles = StyleSheet.create({
     color: theme.colors.textSecondary,
     marginTop: theme.spacing.xs,
   },
-  content: {
-    marginTop: theme.spacing.xl,
+  newSaleCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.primary,
+    borderRadius: 18,
+    padding: theme.spacing.lg,
+    minHeight: 112,
   },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: theme.colors.text,
+  saleIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  description: {
-    fontSize: 14,
-    color: theme.colors.textSecondary,
-    marginTop: theme.spacing.sm,
+  saleIconText: {
+    fontSize: 30,
+    fontWeight: '500',
+    color: theme.colors.white,
+  },
+  saleInformation: {
+    flex: 1,
+    marginLeft: theme.spacing.md,
+  },
+  saleTitle: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: theme.colors.white,
+  },
+  saleDescription: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#DBEAFE',
+    marginTop: theme.spacing.xs,
+  },
+  saleArrow: {
+    fontSize: 30,
+    color: theme.colors.white,
+    marginLeft: theme.spacing.sm,
   },
   modulesSection: {
     marginTop: theme.spacing.xxl,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: theme.colors.text,
+    marginBottom: theme.spacing.sm,
   },
   moduleCard: {
     flexDirection: 'row',
@@ -184,6 +252,19 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: theme.colors.warning,
+  },
+  historyIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#F5F3FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  historyIconText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#7C3AED',
   },
   moduleInformation: {
     flex: 1,

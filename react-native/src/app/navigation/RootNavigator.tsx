@@ -7,6 +7,8 @@ import DashboardScreen from '../../features/dashboard/DashboardScreen';
 import ProductListScreen from '../../features/catalog/ProductListScreen';
 import ProductFormScreen from '../../features/catalog/ProductFormScreen';
 import CategoryManagementScreen from '../../features/catalog/CategoryManagementScreen';
+import NewSaleScreen from '../../features/sales/NewSaleScreen';
+import SalesHistoryScreen from '../../features/sales/SalesHistoryScreen';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -23,6 +25,16 @@ const RootNavigator = () => {
         <Stack.Screen
           name="Dashboard"
           component={DashboardScreen}
+        />
+
+        <Stack.Screen
+          name="NewSale"
+          component={NewSaleScreen}
+        />
+
+        <Stack.Screen
+          name="Sales"
+          component={SalesHistoryScreen}
         />
 
         <Stack.Screen
