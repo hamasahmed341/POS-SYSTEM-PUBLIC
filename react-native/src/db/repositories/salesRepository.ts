@@ -1,10 +1,13 @@
-
 import database from '../connection/database';
 import type { SQLiteValue } from 'react-native-nitro-sqlite';
+
 import type {
   Sale,
   SaleItem,
+  Payment,
   CreateSaleInput,
+  CollectPaymentInput,
+  PaymentMethod,
 } from '../../types/sale';
 
 type DatabaseRow<T> = T & Record<string, SQLiteValue>;
@@ -25,6 +28,15 @@ interface SaleCreationResult {
   totalAmount: number;
   paidAmount: number;
   dueAmount: number;
+}
+
+interface PaymentCollectionResult {
+  saleId: number;
+  invoiceNumber: string;
+  totalAmount: number;
+  paidAmount: number;
+  dueAmount: number;
+  status: 'completed' | 'pending';
 }
 
 const create = async (
@@ -148,7 +160,7 @@ const create = async (
     }
 
     const dueAmount = totalAmount - paidAmount;
-    const status = dueAmount === 0 ? 'completed' : 'pending';
+    const status = dueAmount <= 0 ? 'completed' : 'pending';
 
     const saleResult = await tx.executeAsync(
       `INSERT INTO sales (
@@ -165,7 +177,7 @@ const create = async (
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.invoice_number.trim(),
-        input.customer_id ?? null,
+        null,
         subtotal,
         totalDiscount,
         totalTax,
@@ -275,6 +287,90 @@ const create = async (
   });
 };
 
+const collectPayment = async (
+  input: CollectPaymentInput,
+): Promise<PaymentCollectionResult> => {
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('Payment amount must be greater than zero.');
+  }
+
+  return database.transaction(async tx => {
+    const saleResult = await tx.executeAsync<DatabaseRow<Sale>>(
+      `SELECT * FROM sales
+       WHERE id = ?
+       LIMIT 1`,
+      [input.sale_id],
+    );
+
+    const sale = saleResult.rows._array[0];
+
+    if (!sale) {
+      throw new Error('Sale not found.');
+    }
+
+    if (sale.status === 'cancelled' || sale.status === 'refunded') {
+      throw new Error('Payment cannot be collected for this sale.');
+    }
+
+    if (sale.due_amount <= 0) {
+      throw new Error('This sale has no outstanding balance.');
+    }
+
+    if (input.amount > sale.due_amount) {
+      throw new Error(
+        `Payment cannot exceed the outstanding balance of Rs. ${sale.due_amount.toFixed(2)}.`,
+      );
+    }
+
+    const paymentMethod: PaymentMethod = input.payment_method;
+
+    await tx.executeAsync(
+      `INSERT INTO payments (
+        sale_id,
+        amount,
+        payment_method,
+        reference_number,
+        notes
+      ) VALUES (?, ?, ?, ?, ?)`,
+      [
+        sale.id,
+        input.amount,
+        paymentMethod,
+        input.reference_number?.trim() || null,
+        input.notes?.trim() || null,
+      ],
+    );
+
+    const paidAmount = sale.paid_amount + input.amount;
+    const dueAmount = Math.max(0, sale.total_amount - paidAmount);
+    const status = dueAmount <= 0 ? 'completed' : 'pending';
+
+    await tx.executeAsync(
+      `UPDATE sales
+       SET paid_amount = ?,
+           due_amount = ?,
+           status = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        paidAmount,
+        dueAmount,
+        status,
+        sale.id,
+      ],
+    );
+
+    return {
+      saleId: sale.id,
+      invoiceNumber: sale.invoice_number,
+      totalAmount: sale.total_amount,
+      paidAmount,
+      dueAmount,
+      status,
+    };
+  });
+};
+
 const getAll = async (): Promise<Sale[]> => {
   const result = await database.executeAsync<DatabaseRow<Sale>>(
     'SELECT * FROM sales ORDER BY created_at DESC, id DESC',
@@ -303,6 +399,17 @@ const getItems = async (saleId: number): Promise<SaleItem[]> => {
   return result.rows._array;
 };
 
+const getPayments = async (saleId: number): Promise<Payment[]> => {
+  const result = await database.executeAsync<DatabaseRow<Payment>>(
+    `SELECT * FROM payments
+     WHERE sale_id = ?
+     ORDER BY created_at DESC, id DESC`,
+    [saleId],
+  );
+
+  return result.rows._array;
+};
+
 const getByInvoiceNumber = async (
   invoiceNumber: string,
 ): Promise<Sale | null> => {
@@ -316,12 +423,26 @@ const getByInvoiceNumber = async (
   return result.rows._array[0] ?? null;
 };
 
+const getPendingSales = async (): Promise<Sale[]> => {
+  const result = await database.executeAsync<DatabaseRow<Sale>>(
+    `SELECT * FROM sales
+     WHERE status = 'pending'
+       AND due_amount > 0
+     ORDER BY created_at DESC, id DESC`,
+  );
+
+  return result.rows._array;
+};
+
 const salesRepository = {
   create,
+  collectPayment,
   getAll,
   getById,
   getItems,
+  getPayments,
   getByInvoiceNumber,
+  getPendingSales,
 };
 
 export default salesRepository;

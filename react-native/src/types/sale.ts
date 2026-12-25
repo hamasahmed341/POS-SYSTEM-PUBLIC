@@ -1,4 +1,3 @@
-
 export type SaleStatus =
   | 'completed'
   | 'pending'
@@ -42,6 +41,16 @@ export interface SaleItem {
   created_at: string;
 }
 
+export interface Payment {
+  id: number;
+  sale_id: number;
+  amount: number;
+  payment_method: PaymentMethod;
+  reference_number: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
 export interface CreateSaleItemInput {
   product_id: number;
   quantity: number;
@@ -58,6 +67,14 @@ export interface CreateSaleInput {
   tax_amount?: number;
   paid_amount: number;
   payment_method?: PaymentMethod;
+  reference_number?: string | null;
+  notes?: string | null;
+}
+
+export interface CollectPaymentInput {
+  sale_id: number;
+  amount: number;
+  payment_method: PaymentMethod;
   reference_number?: string | null;
   notes?: string | null;
 }

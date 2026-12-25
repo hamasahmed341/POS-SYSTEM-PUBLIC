@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -15,11 +14,26 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import ScreenContainer from '../../components/common/ScreenContainer';
 import { salesRepository } from '../../db/repositories';
-import type { Sale, SaleItem } from '../../types/sale';
+import type {
+  Payment,
+  PaymentMethod,
+  Sale,
+  SaleItem,
+} from '../../types/sale';
 import type { RootStackParamList } from '../../app/navigation/types';
 import theme from '../../theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Sales'>;
+
+const PAYMENT_METHODS: {
+  label: string;
+  value: PaymentMethod;
+}[] = [
+  { label: 'Cash', value: 'cash' },
+  { label: 'Card', value: 'card' },
+  { label: 'Bank', value: 'bank' },
+  { label: 'Other', value: 'other' },
+];
 
 const formatCurrency = (amount: number): string =>
   `Rs. ${amount.toLocaleString('en-PK', {
@@ -28,48 +42,43 @@ const formatCurrency = (amount: number): string =>
   })}`;
 
 const formatDate = (value: string): string => {
-  const date = new Date(value.replace(' ', 'T'));
+  const date = new Date(`${value.replace(' ', 'T')}Z`);
 
   if (Number.isNaN(date.getTime())) {
     return value;
   }
 
   return date.toLocaleString('en-PK', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
+    dateStyle: 'medium',
+    timeStyle: 'short',
   });
 };
 
-const getStatusStyle = (status: Sale['status']) => {
-  switch (status) {
-    case 'completed':
-      return styles.completedStatus;
-    case 'pending':
-      return styles.pendingStatus;
-    case 'cancelled':
-      return styles.cancelledStatus;
-    case 'refunded':
-      return styles.refundedStatus;
-    default:
-      return styles.pendingStatus;
+const parseAmount = (value: string): number => {
+  if (!value.trim()) {
+    return 0;
   }
-};
 
-const getStatusLabel = (status: Sale['status']): string =>
-  status.charAt(0).toUpperCase() + status.slice(1);
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : 0;
+};
 
 const SalesHistoryScreen = ({ navigation }: Props) => {
   const [sales, setSales] = useState<Sale[]>([]);
+  const [expandedSaleId, setExpandedSaleId] = useState<number | null>(null);
+  const [items, setItems] = useState<SaleItem[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
   const [search, setSearch] = useState('');
-  const [selectedSaleId, setSelectedSaleId] = useState<number | null>(null);
-  const [selectedItems, setSelectedItems] = useState<SaleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [itemsLoading, setItemsLoading] = useState(false);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [savingPayment, setSavingPayment] = useState(false);
   const [error, setError] = useState('');
+
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>('cash');
 
   const loadSales = useCallback(async (isRefresh = false) => {
     try {
@@ -113,42 +122,121 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
 
   const totalSales = useMemo(
     () =>
-      sales.reduce(
-        (total, sale) =>
-          sale.status === 'cancelled' || sale.status === 'refunded'
-            ? total
-            : total + sale.total_amount,
-        0,
-      ),
+      sales
+        .filter(
+          sale =>
+            sale.status !== 'cancelled' &&
+            sale.status !== 'refunded',
+        )
+        .reduce((total, sale) => total + sale.total_amount, 0),
     [sales],
   );
 
-  const handleSalePress = async (sale: Sale) => {
-    if (selectedSaleId === sale.id) {
-      setSelectedSaleId(null);
-      setSelectedItems([]);
+  const outstandingTotal = useMemo(
+    () =>
+      sales
+        .filter(sale => sale.status === 'pending')
+        .reduce((total, sale) => total + sale.due_amount, 0),
+    [sales],
+  );
+
+  const openDetails = async (sale: Sale) => {
+    if (expandedSaleId === sale.id) {
+      setExpandedSaleId(null);
+      setItems([]);
+      setPayments([]);
+      return;
+    }
+
+    setExpandedSaleId(sale.id);
+    setItems([]);
+    setPayments([]);
+    setPaymentAmount('');
+    setPaymentReference('');
+    setPaymentMethod('cash');
+
+    try {
+      setDetailsLoading(true);
+
+      const [saleItems, salePayments] = await Promise.all([
+        salesRepository.getItems(sale.id),
+        salesRepository.getPayments(sale.id),
+      ]);
+
+      setItems(saleItems);
+      setPayments(salePayments);
+    } catch (detailsError) {
+      Alert.alert(
+        'Unable to load details',
+        detailsError instanceof Error
+          ? detailsError.message
+          : 'Please try again.',
+      );
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
+  const handleCollectPayment = async (sale: Sale) => {
+    if (savingPayment) {
+      return;
+    }
+
+    const amount = parseAmount(paymentAmount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      Alert.alert(
+        'Invalid amount',
+        'Enter a payment amount greater than zero.',
+      );
+      return;
+    }
+
+    if (amount > sale.due_amount) {
+      Alert.alert(
+        'Invalid amount',
+        'Payment cannot exceed the outstanding balance.',
+      );
       return;
     }
 
     try {
-      setSelectedSaleId(sale.id);
-      setSelectedItems([]);
-      setItemsLoading(true);
+      setSavingPayment(true);
 
-      const items = await salesRepository.getItems(sale.id);
+      await salesRepository.collectPayment({
+        sale_id: sale.id,
+        amount,
+        payment_method: paymentMethod,
+        reference_number: paymentReference.trim() || null,
+      });
 
-      setSelectedItems(items);
-    } catch (loadError) {
-      setSelectedSaleId(null);
+      setPaymentAmount('');
+      setPaymentReference('');
+
+      const [updatedSales, updatedItems, updatedPayments] =
+        await Promise.all([
+          salesRepository.getAll(),
+          salesRepository.getItems(sale.id),
+          salesRepository.getPayments(sale.id),
+        ]);
+
+      setSales(updatedSales);
+      setItems(updatedItems);
+      setPayments(updatedPayments);
 
       Alert.alert(
-        'Unable to load invoice',
-        loadError instanceof Error
-          ? loadError.message
-          : 'Unable to load sale items.',
+        'Payment received',
+        'The payment has been recorded successfully.',
+      );
+    } catch (paymentError) {
+      Alert.alert(
+        'Payment failed',
+        paymentError instanceof Error
+          ? paymentError.message
+          : 'Unable to record payment.',
       );
     } finally {
-      setItemsLoading(false);
+      setSavingPayment(false);
     }
   };
 
@@ -156,17 +244,17 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
     <ScreenContainer style={styles.screen}>
       <View style={styles.header}>
         <TouchableOpacity
-          style={styles.backButton}
           onPress={() => navigation.goBack()}
+          style={styles.backButton}
           activeOpacity={0.7}
         >
           <Text style={styles.backText}>‹</Text>
         </TouchableOpacity>
 
-        <View style={styles.headerInformation}>
-          <Text style={styles.title}>Sales History</Text>
+        <View style={styles.headerText}>
+          <Text style={styles.title}>Sales history</Text>
           <Text style={styles.subtitle}>
-            View your previous transactions
+            Invoices and payment records
           </Text>
         </View>
 
@@ -179,19 +267,19 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
         </TouchableOpacity>
       </View>
 
-      <View style={styles.overviewCard}>
-        <View>
-          <Text style={styles.overviewLabel}>Total recorded sales</Text>
-          <Text style={styles.overviewAmount}>
+      <View style={styles.overview}>
+        <View style={styles.overviewCard}>
+          <Text style={styles.overviewLabel}>Total sales</Text>
+          <Text style={styles.overviewValue}>
             {formatCurrency(totalSales)}
           </Text>
         </View>
 
-        <View style={styles.overviewCount}>
-          <Text style={styles.overviewCountNumber}>
-            {sales.length}
+        <View style={styles.overviewCard}>
+          <Text style={styles.overviewLabel}>Outstanding</Text>
+          <Text style={[styles.overviewValue, styles.outstandingValue]}>
+            {formatCurrency(outstandingTotal)}
           </Text>
-          <Text style={styles.overviewCountLabel}>Invoices</Text>
         </View>
       </View>
 
@@ -204,22 +292,14 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
         autoCapitalize="none"
       />
 
-      <View style={styles.listHeader}>
-        <Text style={styles.sectionTitle}>Transactions</Text>
-        <Text style={styles.listCount}>
-          {filteredSales.length} records
-        </Text>
-      </View>
-
       {loading ? (
-        <View style={styles.centerMessage}>
-          <ActivityIndicator
-            size="large"
-            color={theme.colors.primary}
-          />
-        </View>
+        <ActivityIndicator
+          size="large"
+          color={theme.colors.primary}
+          style={styles.loader}
+        />
       ) : error ? (
-        <View style={styles.centerMessage}>
+        <View style={styles.messageBox}>
           <Text style={styles.errorText}>{error}</Text>
           <TouchableOpacity onPress={() => loadSales()}>
             <Text style={styles.retryText}>Try again</Text>
@@ -239,168 +319,294 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
           contentContainerStyle={styles.listContent}
         >
           {filteredSales.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>
-                {search ? 'No matching invoices' : 'No sales yet'}
-              </Text>
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyTitle}>No sales found</Text>
               <Text style={styles.emptyDescription}>
                 {search
-                  ? 'Try searching with another invoice number.'
-                  : 'Completed transactions will appear here.'}
+                  ? 'Try another invoice number.'
+                  : 'Completed sales will appear here.'}
               </Text>
-
-              {!search && (
-                <TouchableOpacity
-                  style={styles.emptyAction}
-                  onPress={() => navigation.navigate('NewSale')}
-                >
-                  <Text style={styles.emptyActionText}>
-                    Start your first sale
-                  </Text>
-                </TouchableOpacity>
-              )}
             </View>
           ) : (
             filteredSales.map(sale => {
-              const expanded = selectedSaleId === sale.id;
+              const expanded = expandedSaleId === sale.id;
 
               return (
                 <View key={sale.id} style={styles.saleCard}>
                   <TouchableOpacity
-                    style={styles.saleCardPressable}
+                    style={styles.saleHeader}
                     activeOpacity={0.75}
-                    onPress={() => handleSalePress(sale)}
+                    onPress={() => openDetails(sale)}
                   >
-                    <View style={styles.saleTopRow}>
-                      <View style={styles.invoiceInformation}>
-                        <Text style={styles.invoiceNumber}>
-                          {sale.invoice_number}
-                        </Text>
-                        <Text style={styles.saleDate}>
-                          {formatDate(sale.created_at)}
-                        </Text>
-                      </View>
+                    <View style={styles.saleMain}>
+                      <Text style={styles.invoiceNumber}>
+                        {sale.invoice_number}
+                      </Text>
+                      <Text style={styles.saleDate}>
+                        {formatDate(sale.created_at)}
+                      </Text>
+                    </View>
+
+                    <View style={styles.saleRight}>
+                      <Text style={styles.saleTotal}>
+                        {formatCurrency(sale.total_amount)}
+                      </Text>
 
                       <View
                         style={[
                           styles.statusBadge,
-                          getStatusStyle(sale.status),
+                          sale.status === 'completed'
+                            ? styles.completedBadge
+                            : sale.status === 'pending'
+                              ? styles.pendingBadge
+                              : styles.cancelledBadge,
                         ]}
                       >
-                        <Text style={styles.statusText}>
-                          {getStatusLabel(sale.status)}
+                        <Text
+                          style={[
+                            styles.statusText,
+                            sale.status === 'completed'
+                              ? styles.completedText
+                              : sale.status === 'pending'
+                                ? styles.pendingText
+                                : styles.cancelledText,
+                          ]}
+                        >
+                          {sale.status.toUpperCase()}
                         </Text>
                       </View>
-                    </View>
-
-                    <View style={styles.saleBottomRow}>
-                      <View>
-                        <Text style={styles.saleAmountLabel}>
-                          Total amount
-                        </Text>
-                        <Text style={styles.saleAmount}>
-                          {formatCurrency(sale.total_amount)}
-                        </Text>
-                      </View>
-
-                      <View style={styles.paymentInformation}>
-                        <Text style={styles.paymentLabel}>Paid</Text>
-                        <Text style={styles.paymentAmount}>
-                          {formatCurrency(sale.paid_amount)}
-                        </Text>
-                      </View>
-
-                      <Text style={styles.expandArrow}>
-                        {expanded ? '⌃' : '⌄'}
-                      </Text>
                     </View>
                   </TouchableOpacity>
 
-                  {expanded && (
-                    <View style={styles.detailsContainer}>
-                      <View style={styles.detailsDivider} />
-
-                      <Text style={styles.detailsTitle}>
-                        Invoice details
+                  <View style={styles.saleSummary}>
+                    <View>
+                      <Text style={styles.smallLabel}>Paid</Text>
+                      <Text style={styles.paidAmount}>
+                        {formatCurrency(sale.paid_amount)}
                       </Text>
+                    </View>
 
-                      {itemsLoading ? (
+                    <View style={styles.dueContainer}>
+                      <Text style={styles.smallLabel}>Due</Text>
+                      <Text
+                        style={[
+                          styles.dueAmount,
+                          sale.due_amount <= 0 && styles.noDueAmount,
+                        ]}
+                      >
+                        {formatCurrency(sale.due_amount)}
+                      </Text>
+                    </View>
+
+                    <Text style={styles.expandText}>
+                      {expanded ? 'Hide details' : 'View details'}
+                    </Text>
+                  </View>
+
+                  {expanded && (
+                    <View style={styles.details}>
+                      {detailsLoading ? (
                         <ActivityIndicator
                           color={theme.colors.primary}
-                          style={styles.itemsLoader}
+                          style={styles.detailsLoader}
                         />
-                      ) : selectedItems.length === 0 ? (
-                        <Text style={styles.emptyDescription}>
-                          No sale items found.
-                        </Text>
                       ) : (
-                        selectedItems.map(item => (
-                          <View
-                            key={item.id}
-                            style={styles.itemRow}
-                          >
-                            <View style={styles.itemInformation}>
-                              <Text style={styles.itemName}>
-                                {item.product_name}
-                              </Text>
-                              <Text style={styles.itemMeta}>
-                                {item.quantity} ×{' '}
-                                {formatCurrency(item.unit_price)}
+                        <>
+                          <Text style={styles.detailsTitle}>
+                            Items
+                          </Text>
+
+                          {items.map(item => (
+                            <View
+                              key={item.id}
+                              style={styles.itemRow}
+                            >
+                              <View style={styles.itemInformation}>
+                                <Text style={styles.itemName}>
+                                  {item.product_name}
+                                </Text>
+                                <Text style={styles.itemMeta}>
+                                  {item.quantity} ×{' '}
+                                  {formatCurrency(item.unit_price)}
+                                </Text>
+                              </View>
+
+                              <Text style={styles.itemTotal}>
+                                {formatCurrency(item.total_amount)}
                               </Text>
                             </View>
+                          ))}
 
-                            <Text style={styles.itemTotal}>
-                              {formatCurrency(item.total_amount)}
+                          <View style={styles.detailDivider} />
+
+                          <View style={styles.detailRow}>
+                            <Text style={styles.detailLabel}>
+                              Subtotal
+                            </Text>
+                            <Text style={styles.detailValue}>
+                              {formatCurrency(sale.subtotal)}
                             </Text>
                           </View>
-                        ))
-                      )}
 
-                      <View style={styles.detailsDivider} />
+                          <View style={styles.detailRow}>
+                            <Text style={styles.detailLabel}>
+                              Discount
+                            </Text>
+                            <Text style={styles.detailValue}>
+                              {formatCurrency(sale.discount)}
+                            </Text>
+                          </View>
 
-                      <View style={styles.detailSummaryRow}>
-                        <Text style={styles.detailLabel}>Subtotal</Text>
-                        <Text style={styles.detailValue}>
-                          {formatCurrency(sale.subtotal)}
-                        </Text>
-                      </View>
+                          <View style={styles.detailRow}>
+                            <Text style={styles.detailLabel}>
+                              Tax
+                            </Text>
+                            <Text style={styles.detailValue}>
+                              {formatCurrency(sale.tax_amount)}
+                            </Text>
+                          </View>
 
-                      <View style={styles.detailSummaryRow}>
-                        <Text style={styles.detailLabel}>Discount</Text>
-                        <Text style={styles.detailValue}>
-                          {formatCurrency(sale.discount)}
-                        </Text>
-                      </View>
+                          <View style={styles.detailRow}>
+                            <Text style={styles.detailLabel}>
+                              Total
+                            </Text>
+                            <Text style={styles.detailValueStrong}>
+                              {formatCurrency(sale.total_amount)}
+                            </Text>
+                          </View>
 
-                      <View style={styles.detailSummaryRow}>
-                        <Text style={styles.detailLabel}>Tax</Text>
-                        <Text style={styles.detailValue}>
-                          {formatCurrency(sale.tax_amount)}
-                        </Text>
-                      </View>
+                          <View style={styles.detailDivider} />
 
-                      <View style={styles.detailSummaryRow}>
-                        <Text style={styles.detailLabel}>Paid</Text>
-                        <Text style={styles.detailValue}>
-                          {formatCurrency(sale.paid_amount)}
-                        </Text>
-                      </View>
-
-                      <View style={styles.detailSummaryRow}>
-                        <Text style={styles.dueLabel}>Remaining due</Text>
-                        <Text style={styles.dueAmount}>
-                          {formatCurrency(sale.due_amount)}
-                        </Text>
-                      </View>
-
-                      {sale.notes ? (
-                        <View style={styles.notesContainer}>
-                          <Text style={styles.detailLabel}>Notes</Text>
-                          <Text style={styles.notesText}>
-                            {sale.notes}
+                          <Text style={styles.detailsTitle}>
+                            Payment history
                           </Text>
-                        </View>
-                      ) : null}
+
+                          {payments.length === 0 ? (
+                            <Text style={styles.noPayments}>
+                              No payments recorded.
+                            </Text>
+                          ) : (
+                            payments.map(payment => (
+                              <View
+                                key={payment.id}
+                                style={styles.paymentHistoryRow}
+                              >
+                                <View style={styles.itemInformation}>
+                                  <Text style={styles.paymentMethodLabel}>
+                                    {payment.payment_method.toUpperCase()}
+                                  </Text>
+                                  <Text style={styles.itemMeta}>
+                                    {formatDate(payment.created_at)}
+                                  </Text>
+                                  {payment.reference_number ? (
+                                    <Text style={styles.itemMeta}>
+                                      Ref: {payment.reference_number}
+                                    </Text>
+                                  ) : null}
+                                </View>
+
+                                <Text style={styles.paidAmount}>
+                                  {formatCurrency(payment.amount)}
+                                </Text>
+                              </View>
+                            ))
+                          )}
+
+                          {sale.due_amount > 0 &&
+                            sale.status === 'pending' && (
+                              <>
+                                <View style={styles.detailDivider} />
+
+                                <Text style={styles.detailsTitle}>
+                                  Receive payment
+                                </Text>
+
+                                <Text style={styles.remainingText}>
+                                  Remaining balance: {formatCurrency(sale.due_amount)}
+                                </Text>
+
+                                <TextInput
+                                  style={styles.paymentInput}
+                                  value={paymentAmount}
+                                  onChangeText={setPaymentAmount}
+                                  placeholder="Payment amount"
+                                  placeholderTextColor={
+                                    theme.colors.textSecondary
+                                  }
+                                  keyboardType="decimal-pad"
+                                />
+
+                                <Text style={styles.inputLabel}>
+                                  Payment method
+                                </Text>
+
+                                <View style={styles.paymentMethods}>
+                                  {PAYMENT_METHODS.map(method => {
+                                    const selected =
+                                      paymentMethod === method.value;
+
+                                    return (
+                                      <TouchableOpacity
+                                        key={method.value}
+                                        style={[
+                                          styles.paymentMethod,
+                                          selected &&
+                                            styles.paymentMethodSelected,
+                                        ]}
+                                        onPress={() =>
+                                          setPaymentMethod(method.value)
+                                        }
+                                      >
+                                        <Text
+                                          style={[
+                                            styles.paymentMethodText,
+                                            selected &&
+                                              styles.paymentMethodTextSelected,
+                                          ]}
+                                        >
+                                          {method.label}
+                                        </Text>
+                                      </TouchableOpacity>
+                                    );
+                                  })}
+                                </View>
+
+                                <TextInput
+                                  style={styles.paymentInput}
+                                  value={paymentReference}
+                                  onChangeText={setPaymentReference}
+                                  placeholder="Reference number (optional)"
+                                  placeholderTextColor={
+                                    theme.colors.textSecondary
+                                  }
+                                  autoCapitalize="none"
+                                />
+
+                                <TouchableOpacity
+                                  style={[
+                                    styles.receiveButton,
+                                    savingPayment &&
+                                      styles.disabledButton,
+                                  ]}
+                                  disabled={savingPayment}
+                                  onPress={() =>
+                                    handleCollectPayment(sale)
+                                  }
+                                >
+                                  {savingPayment ? (
+                                    <ActivityIndicator
+                                      color={theme.colors.white}
+                                    />
+                                  ) : (
+                                    <Text style={styles.receiveButtonText}>
+                                      Record payment
+                                    </Text>
+                                  )}
+                                </TouchableOpacity>
+                              </>
+                            )}
+                        </>
+                      )}
                     </View>
                   )}
                 </View>
@@ -415,6 +621,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
 
 const styles = StyleSheet.create({
   screen: {
+    paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.sm,
   },
   header: {
@@ -437,7 +644,7 @@ const styles = StyleSheet.create({
     lineHeight: 36,
     color: theme.colors.text,
   },
-  headerInformation: {
+  headerText: {
     flex: 1,
     marginLeft: theme.spacing.md,
   },
@@ -447,135 +654,92 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
   },
   subtitle: {
-    fontSize: 11,
+    fontSize: 12,
     color: theme.colors.textSecondary,
-    marginTop: 3,
+    marginTop: 2,
   },
   newSaleButton: {
     backgroundColor: theme.colors.primary,
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderRadius: 10,
   },
   newSaleButtonText: {
     color: theme.colors.white,
+    fontSize: 13,
     fontWeight: '700',
-    fontSize: 12,
+  },
+  overview: {
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    marginBottom: theme.spacing.md,
   },
   overviewCard: {
-    backgroundColor: theme.colors.secondary,
-    borderRadius: 16,
-    padding: theme.spacing.lg,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: theme.spacing.lg,
-  },
-  overviewLabel: {
-    color: '#CBD5E1',
-    fontSize: 12,
-  },
-  overviewAmount: {
-    color: theme.colors.white,
-    fontSize: 21,
-    fontWeight: '800',
-    marginTop: 7,
-  },
-  overviewCount: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 12,
-    minWidth: 66,
-    padding: theme.spacing.sm,
-  },
-  overviewCountNumber: {
-    color: theme.colors.white,
-    fontSize: 19,
-    fontWeight: '800',
-  },
-  overviewCountLabel: {
-    color: '#CBD5E1',
-    fontSize: 10,
-    marginTop: 2,
-  },
-  searchInput: {
-    height: 46,
+    flex: 1,
+    padding: theme.spacing.md,
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
+    borderRadius: 12,
+  },
+  overviewLabel: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
+  },
+  overviewValue: {
+    color: theme.colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+    marginTop: 5,
+  },
+  outstandingValue: {
+    color: theme.colors.danger,
+  },
+  searchInput: {
+    height: 46,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
     borderRadius: 11,
     paddingHorizontal: theme.spacing.md,
     color: theme.colors.text,
     fontSize: 13,
+    marginBottom: theme.spacing.md,
   },
-  listHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: theme.spacing.xl,
-    marginBottom: theme.spacing.sm,
-  },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: theme.colors.text,
-  },
-  listCount: {
-    color: theme.colors.textSecondary,
-    fontSize: 11,
+  loader: {
+    marginTop: theme.spacing.xxxl,
   },
   listContent: {
     paddingBottom: theme.spacing.xxxl,
   },
-  centerMessage: {
-    flex: 1,
+  messageBox: {
+    padding: theme.spacing.lg,
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: theme.spacing.xl,
   },
   errorText: {
     color: theme.colors.danger,
-    fontSize: 13,
     textAlign: 'center',
   },
   retryText: {
     color: theme.colors.primary,
     fontWeight: '700',
-    marginTop: theme.spacing.md,
+    marginTop: theme.spacing.sm,
   },
-  emptyState: {
+  emptyBox: {
+    padding: theme.spacing.xxl,
     alignItems: 'center',
     backgroundColor: theme.colors.surface,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    padding: theme.spacing.xl,
-    marginTop: theme.spacing.sm,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
     color: theme.colors.text,
+    fontSize: 15,
+    fontWeight: '700',
   },
   emptyDescription: {
-    fontSize: 12,
     color: theme.colors.textSecondary,
-    textAlign: 'center',
-    marginTop: theme.spacing.sm,
-    lineHeight: 18,
-  },
-  emptyAction: {
-    backgroundColor: theme.colors.primary,
-    borderRadius: 10,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md,
-    marginTop: theme.spacing.lg,
-  },
-  emptyActionText: {
-    color: theme.colors.white,
     fontSize: 12,
-    fontWeight: '700',
+    marginTop: theme.spacing.sm,
   },
   saleCard: {
     backgroundColor: theme.colors.surface,
@@ -585,16 +749,14 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.md,
     overflow: 'hidden',
   },
-  saleCardPressable: {
+  saleHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     padding: theme.spacing.md,
   },
-  saleTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-  },
-  invoiceInformation: {
+  saleMain: {
     flex: 1,
+    paddingRight: theme.spacing.sm,
   },
   invoiceNumber: {
     color: theme.colors.text,
@@ -603,93 +765,104 @@ const styles = StyleSheet.create({
   },
   saleDate: {
     color: theme.colors.textSecondary,
-    fontSize: 10,
+    fontSize: 11,
     marginTop: 5,
   },
-  statusBadge: {
-    borderRadius: 7,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+  saleRight: {
+    alignItems: 'flex-end',
   },
-  completedStatus: {
+  saleTotal: {
+    color: theme.colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginTop: 6,
+  },
+  completedBadge: {
     backgroundColor: '#DCFCE7',
   },
-  pendingStatus: {
+  pendingBadge: {
     backgroundColor: '#FEF3C7',
   },
-  cancelledStatus: {
+  cancelledBadge: {
     backgroundColor: '#FEE2E2',
   },
-  refundedStatus: {
-    backgroundColor: '#EDE9FE',
-  },
   statusText: {
-    color: theme.colors.text,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  saleBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    marginTop: theme.spacing.lg,
-  },
-  saleAmountLabel: {
-    color: theme.colors.textSecondary,
-    fontSize: 10,
-  },
-  saleAmount: {
-    color: theme.colors.text,
-    fontSize: 16,
+    fontSize: 9,
     fontWeight: '800',
-    marginTop: 4,
   },
-  paymentInformation: {
-    marginLeft: 'auto',
-    alignItems: 'flex-end',
+  completedText: {
+    color: '#166534',
   },
-  paymentLabel: {
+  pendingText: {
+    color: '#92400E',
+  },
+  cancelledText: {
+    color: '#991B1B',
+  },
+  saleSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+  },
+  smallLabel: {
     color: theme.colors.textSecondary,
     fontSize: 10,
   },
-  paymentAmount: {
+  paidAmount: {
     color: theme.colors.success,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: 3,
   },
-  expandArrow: {
-    color: theme.colors.textSecondary,
-    fontSize: 23,
-    marginLeft: theme.spacing.md,
-    lineHeight: 25,
+  dueContainer: {
+    marginLeft: theme.spacing.xl,
   },
-  detailsContainer: {
-    paddingHorizontal: theme.spacing.md,
-    paddingBottom: theme.spacing.md,
+  dueAmount: {
+    color: theme.colors.danger,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 3,
   },
-  detailsDivider: {
-    height: 1,
-    backgroundColor: theme.colors.border,
-    marginVertical: theme.spacing.md,
+  noDueAmount: {
+    color: theme.colors.success,
+  },
+  expandText: {
+    color: theme.colors.primary,
+    fontSize: 11,
+    fontWeight: '700',
+    marginLeft: 'auto',
+  },
+  details: {
+    padding: theme.spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    backgroundColor: theme.colors.background,
+  },
+  detailsLoader: {
+    marginVertical: theme.spacing.lg,
   },
   detailsTitle: {
+    color: theme.colors.text,
     fontSize: 13,
     fontWeight: '700',
-    color: theme.colors.text,
     marginBottom: theme.spacing.sm,
-  },
-  itemsLoader: {
-    padding: theme.spacing.lg,
   },
   itemRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     paddingVertical: theme.spacing.sm,
   },
   itemInformation: {
     flex: 1,
-    paddingRight: theme.spacing.sm,
   },
   itemName: {
     color: theme.colors.text,
@@ -699,17 +872,21 @@ const styles = StyleSheet.create({
   itemMeta: {
     color: theme.colors.textSecondary,
     fontSize: 10,
-    marginTop: 4,
+    marginTop: 3,
   },
   itemTotal: {
     color: theme.colors.text,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
   },
-  detailSummaryRow: {
+  detailDivider: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+    marginVertical: theme.spacing.md,
+  },
+  detailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
     marginVertical: 5,
   },
   detailLabel: {
@@ -719,28 +896,93 @@ const styles = StyleSheet.create({
   detailValue: {
     color: theme.colors.text,
     fontSize: 11,
-    fontWeight: '600',
   },
-  dueLabel: {
-    color: theme.colors.danger,
-    fontSize: 12,
+  detailValueStrong: {
+    color: theme.colors.text,
+    fontSize: 13,
     fontWeight: '700',
   },
-  dueAmount: {
+  noPayments: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
+    paddingVertical: theme.spacing.sm,
+  },
+  paymentHistoryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: theme.spacing.sm,
+  },
+  paymentMethodLabel: {
+    color: theme.colors.text,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  remainingText: {
     color: theme.colors.danger,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: theme.spacing.sm,
   },
-  notesContainer: {
-    marginTop: theme.spacing.md,
-    padding: theme.spacing.md,
-    backgroundColor: theme.colors.background,
+  paymentInput: {
+    height: 44,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
     borderRadius: 9,
-  },
-  notesText: {
+    paddingHorizontal: theme.spacing.md,
     color: theme.colors.text,
     fontSize: 12,
-    marginTop: 5,
+    marginBottom: theme.spacing.sm,
+  },
+  inputLabel: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
+    marginBottom: theme.spacing.sm,
+  },
+  paymentMethods: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.xs,
+    marginBottom: theme.spacing.sm,
+  },
+  paymentMethod: {
+    flex: 1,
+    minWidth: '22%',
+    alignItems: 'center',
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 8,
+    backgroundColor: theme.colors.surface,
+  },
+  paymentMethodSelected: {
+    borderColor: theme.colors.primary,
+    backgroundColor: '#EFF6FF',
+  },
+  paymentMethodText: {
+    color: theme.colors.textSecondary,
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  paymentMethodTextSelected: {
+    color: theme.colors.primary,
+  },
+  receiveButton: {
+    minHeight: 46,
+    backgroundColor: theme.colors.primary,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: theme.spacing.xs,
+  },
+  receiveButtonText: {
+    color: theme.colors.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
 });
 
