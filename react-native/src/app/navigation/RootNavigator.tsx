@@ -10,6 +10,7 @@ import InventoryManagementScreen from '../../features/inventory/InventoryManagem
 import NewSaleScreen from '../../features/sales/NewSaleScreen';
 import SalesHistoryScreen from '../../features/sales/SalesHistoryScreen';
 import ReportsScreen from '../../features/reports/ReportsScreen';
+import BusinessProfileScreen from '../../features/settings/BusinessProfileScreen';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -61,6 +62,11 @@ const RootNavigator = () => {
         <Stack.Screen
           name="Inventory"
           component={InventoryManagementScreen}
+        />
+
+        <Stack.Screen
+          name="BusinessProfile"
+          component={BusinessProfileScreen}
         />
       </Stack.Navigator>
     </NavigationContainer>

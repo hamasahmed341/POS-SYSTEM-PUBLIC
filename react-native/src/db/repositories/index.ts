@@ -4,6 +4,7 @@ import customerRepository from './customerRepository';
 import salesRepository from './salesRepository';
 import inventoryRepository from './inventoryRepository';
 import reportsRepository from './reportsRepository';
+import businessProfileRepository from './businessProfileRepository';
 
 export {
   categoryRepository,
@@ -12,4 +13,5 @@ export {
   salesRepository,
   inventoryRepository,
   reportsRepository,
+  businessProfileRepository,
 };

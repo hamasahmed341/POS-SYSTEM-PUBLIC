@@ -9,4 +9,5 @@ export type RootStackParamList = {
   NewSale: undefined;
   Sales: undefined;
   Reports: undefined;
+  BusinessProfile: undefined;
 };

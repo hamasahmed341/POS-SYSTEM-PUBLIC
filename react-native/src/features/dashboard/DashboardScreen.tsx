@@ -201,6 +201,24 @@ const DashboardScreen = ({ navigation }: Props) => {
           />
         </View>
 
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Settings</Text>
+            <Text style={styles.sectionSubtitle}>
+              Configure your business information
+            </Text>
+          </View>
+
+          <DashboardAction
+            title="Business profile"
+            description="Set your shop name, phone and address."
+            icon="⚙"
+            iconBackground="#F1F5F9"
+            iconColor={theme.colors.secondary}
+            onPress={() => navigation.navigate('BusinessProfile')}
+          />
+        </View>
+
         <View style={styles.footer}>
           <View style={styles.footerLine} />
           <Text style={styles.footerText}>
