@@ -1,3 +1,4 @@
+
 import { open } from 'react-native-nitro-sqlite';
 
 const DATABASE_NAME = 'dastakpos.sqlite';

@@ -1,12 +1,19 @@
+
 import database from '../connection/database';
 import initialSchemaMigration from './001_initial_schema';
+
+interface MigrationRow {
+  version: number;
+}
 
 const migrations = [initialSchemaMigration];
 
 const initializeDatabase = async (): Promise<void> => {
-  database.execute('PRAGMA foreign_keys = ON');
+  // Enable foreign key constraints.
+  await database.executeAsync('PRAGMA foreign_keys = ON');
 
-  database.execute(`
+  // Create migration tracking table.
+  await database.executeAsync(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
       name TEXT NOT NULL,
@@ -14,38 +21,44 @@ const initializeDatabase = async (): Promise<void> => {
     )
   `);
 
-  const result = database.execute<{ version: number }>(
+  // Get previously applied migrations.
+  const result = await database.executeAsync<MigrationRow>(
     'SELECT version FROM schema_migrations',
   );
 
   const appliedVersions = new Set(
-    result.rows._array.map(row => row.version),
+    result.rows._array.map((row: MigrationRow) => row.version),
   );
 
+  // Apply pending migrations.
   for (const migration of migrations) {
     if (appliedVersions.has(migration.version)) {
       continue;
     }
 
-    database.execute('BEGIN TRANSACTION');
+    await database.executeAsync('BEGIN TRANSACTION');
 
     try {
       for (const statement of migration.statements) {
-        database.execute(statement);
+        await database.executeAsync(statement);
       }
 
-      database.execute(
+      await database.executeAsync(
         `INSERT INTO schema_migrations (version, name)
          VALUES (?, ?)`,
         [migration.version, migration.name],
       );
 
-      database.execute('COMMIT');
+      await database.executeAsync('COMMIT');
+
+      console.log(`Migration ${migration.version} applied successfully.`);
     } catch (error) {
-      database.execute('ROLLBACK');
+      await database.executeAsync('ROLLBACK');
       throw error;
     }
   }
+
+  console.log('Database initialization completed.');
 };
 
 export default initializeDatabase;
