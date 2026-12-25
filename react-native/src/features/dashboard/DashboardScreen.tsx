@@ -1,4 +1,3 @@
-
 import React from 'react';
 import {
   ScrollView,
@@ -132,7 +131,7 @@ const DashboardScreen = ({ navigation }: Props) => {
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Sales</Text>
             <Text style={styles.sectionSubtitle}>
-              Transactions and billing
+              Transactions and business performance
             </Text>
           </View>
 
@@ -143,6 +142,15 @@ const DashboardScreen = ({ navigation }: Props) => {
             iconBackground="#F5F3FF"
             iconColor="#7C3AED"
             onPress={() => navigation.navigate('Sales')}
+          />
+
+          <DashboardAction
+            title="Reports"
+            description="Review revenue, profit and best-selling products."
+            icon="▥"
+            iconBackground="#EFF6FF"
+            iconColor={theme.colors.primary}
+            onPress={() => navigation.navigate('Reports')}
           />
         </View>
 
