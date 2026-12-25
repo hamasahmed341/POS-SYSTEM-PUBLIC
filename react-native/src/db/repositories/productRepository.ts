@@ -1,10 +1,23 @@
 
 import database from '../connection/database';
+import type { DatabaseRow } from '../types';
 import type {
   Product,
   CreateProductInput,
   UpdateProductInput,
 } from '../../types/product';
+
+const getRows = async (
+  query: string,
+  params?: (string | number | null)[],
+): Promise<Product[]> => {
+  const result = await database.executeAsync<DatabaseRow>(
+    query,
+    params,
+  );
+
+  return result.rows._array as unknown as Product[];
+};
 
 const validateProductPrices = (
   purchasePrice: number,
@@ -27,61 +40,57 @@ const getAll = async (
     ? 'SELECT * FROM products ORDER BY name COLLATE NOCASE ASC'
     : 'SELECT * FROM products WHERE is_active = 1 ORDER BY name COLLATE NOCASE ASC';
 
-  const result = await database.executeAsync<Product>(query);
-
-  return result.rows._array;
+  return getRows(query);
 };
 
 const getById = async (id: number): Promise<Product | null> => {
-  const result = await database.executeAsync<Product>(
+  const rows = await getRows(
     'SELECT * FROM products WHERE id = ? LIMIT 1',
     [id],
   );
 
-  return result.rows._array[0] ?? null;
+  return rows[0] ?? null;
 };
 
 const getByBarcode = async (
   barcode: string,
 ): Promise<Product | null> => {
-  const result = await database.executeAsync<Product>(
+  const rows = await getRows(
     `SELECT * FROM products
      WHERE barcode = ? AND is_active = 1
      LIMIT 1`,
     [barcode.trim()],
   );
 
-  return result.rows._array[0] ?? null;
+  return rows[0] ?? null;
 };
 
 const getBySku = async (sku: string): Promise<Product | null> => {
-  const result = await database.executeAsync<Product>(
+  const rows = await getRows(
     `SELECT * FROM products
      WHERE sku = ? AND is_active = 1
      LIMIT 1`,
     [sku.trim()],
   );
 
-  return result.rows._array[0] ?? null;
+  return rows[0] ?? null;
 };
 
 const getByCategory = async (
   categoryId: number,
 ): Promise<Product[]> => {
-  const result = await database.executeAsync<Product>(
+  return getRows(
     `SELECT * FROM products
      WHERE category_id = ? AND is_active = 1
      ORDER BY name COLLATE NOCASE ASC`,
     [categoryId],
   );
-
-  return result.rows._array;
 };
 
 const search = async (keyword: string): Promise<Product[]> => {
   const searchTerm = `%${keyword.trim()}%`;
 
-  const result = await database.executeAsync<Product>(
+  return getRows(
     `SELECT * FROM products
      WHERE is_active = 1
        AND (
@@ -92,8 +101,6 @@ const search = async (keyword: string): Promise<Product[]> => {
      ORDER BY name COLLATE NOCASE ASC`,
     [searchTerm, searchTerm, searchTerm],
   );
-
-  return result.rows._array;
 };
 
 const create = async (
@@ -115,6 +122,14 @@ const create = async (
     throw new Error('Low stock threshold must be a non-negative number.');
   }
 
+  if (
+    input.stock_quantity !== undefined &&
+    (!Number.isFinite(input.stock_quantity) ||
+      input.stock_quantity < 0)
+  ) {
+    throw new Error('Initial stock must be a non-negative number.');
+  }
+
   const result = await database.executeAsync(
     `INSERT INTO products (
       category_id,
@@ -124,9 +139,10 @@ const create = async (
       description,
       purchase_price,
       selling_price,
+      stock_quantity,
       low_stock_threshold,
       unit
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.category_id ?? null,
       name,
@@ -135,6 +151,7 @@ const create = async (
       input.description?.trim() || null,
       input.purchase_price,
       input.selling_price,
+      input.stock_quantity ?? 0,
       input.low_stock_threshold ?? 0,
       input.unit ?? 'piece',
     ],
@@ -151,21 +168,16 @@ const update = async (
   id: number,
   input: UpdateProductInput,
 ): Promise<void> => {
-  if (
-    input.purchase_price !== undefined ||
-    input.selling_price !== undefined
-  ) {
-    const currentProduct = await getById(id);
+  const currentProduct = await getById(id);
 
-    if (!currentProduct) {
-      throw new Error('Product not found.');
-    }
-
-    validateProductPrices(
-      input.purchase_price ?? currentProduct.purchase_price,
-      input.selling_price ?? currentProduct.selling_price,
-    );
+  if (!currentProduct) {
+    throw new Error('Product not found.');
   }
+
+  validateProductPrices(
+    input.purchase_price ?? currentProduct.purchase_price,
+    input.selling_price ?? currentProduct.selling_price,
+  );
 
   const fields: string[] = [];
   const values: (string | number | null)[] = [];
@@ -223,6 +235,18 @@ const update = async (
     values.push(input.low_stock_threshold);
   }
 
+  if (input.stock_quantity !== undefined) {
+    if (
+      !Number.isFinite(input.stock_quantity) ||
+      input.stock_quantity < 0
+    ) {
+      throw new Error('Stock quantity must be a non-negative number.');
+    }
+
+    fields.push('stock_quantity = ?');
+    values.push(input.stock_quantity);
+  }
+
   if (input.unit !== undefined) {
     fields.push('unit = ?');
     values.push(input.unit);
@@ -267,14 +291,12 @@ const remove = async (id: number): Promise<void> => {
 };
 
 const getLowStock = async (): Promise<Product[]> => {
-  const result = await database.executeAsync<Product>(
+  return getRows(
     `SELECT * FROM products
      WHERE is_active = 1
        AND stock_quantity <= low_stock_threshold
      ORDER BY stock_quantity ASC`,
   );
-
-  return result.rows._array;
 };
 
 const productRepository = {

@@ -1,5 +1,6 @@
 
 import database from '../connection/database';
+import type { DatabaseRow } from '../types';
 import type {
   Category,
   CreateCategoryInput,
@@ -13,18 +14,18 @@ const getAll = async (
     ? 'SELECT * FROM categories ORDER BY name COLLATE NOCASE ASC'
     : 'SELECT * FROM categories WHERE is_active = 1 ORDER BY name COLLATE NOCASE ASC';
 
-  const result = await database.executeAsync<Category>(query);
+  const result = await database.executeAsync<DatabaseRow>(query);
 
-  return result.rows._array;
+  return result.rows._array as unknown as Category[];
 };
 
 const getById = async (id: number): Promise<Category | null> => {
-  const result = await database.executeAsync<Category>(
+  const result = await database.executeAsync<DatabaseRow>(
     'SELECT * FROM categories WHERE id = ? LIMIT 1',
     [id],
   );
 
-  return result.rows._array[0] ?? null;
+  return (result.rows._array[0] as unknown as Category) ?? null;
 };
 
 const create = async (

@@ -1,18 +1,13 @@
 
 import database from '../connection/database';
+import type { MigrationRow } from '../types';
 import initialSchemaMigration from './001_initial_schema';
-
-interface MigrationRow {
-  version: number;
-}
 
 const migrations = [initialSchemaMigration];
 
 const initializeDatabase = async (): Promise<void> => {
-  // Enable foreign key constraints.
   await database.executeAsync('PRAGMA foreign_keys = ON');
 
-  // Create migration tracking table.
   await database.executeAsync(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
@@ -21,16 +16,14 @@ const initializeDatabase = async (): Promise<void> => {
     )
   `);
 
-  // Get previously applied migrations.
   const result = await database.executeAsync<MigrationRow>(
-    'SELECT version FROM schema_migrations',
+    'SELECT version, name FROM schema_migrations',
   );
 
   const appliedVersions = new Set(
-    result.rows._array.map((row: MigrationRow) => row.version),
+    result.rows._array.map(row => row.version),
   );
 
-  // Apply pending migrations.
   for (const migration of migrations) {
     if (appliedVersions.has(migration.version)) {
       continue;
@@ -50,15 +43,11 @@ const initializeDatabase = async (): Promise<void> => {
       );
 
       await database.executeAsync('COMMIT');
-
-      console.log(`Migration ${migration.version} applied successfully.`);
     } catch (error) {
       await database.executeAsync('ROLLBACK');
       throw error;
     }
   }
-
-  console.log('Database initialization completed.');
 };
 
 export default initializeDatabase;
