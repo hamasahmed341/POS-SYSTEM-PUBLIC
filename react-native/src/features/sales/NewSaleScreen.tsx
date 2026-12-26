@@ -13,7 +13,11 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import ScreenContainer from '../../components/common/ScreenContainer';
-import { productRepository, salesRepository } from '../../db/repositories';
+import {
+  businessProfileRepository,
+  productRepository,
+  salesRepository,
+} from '../../db/repositories';
 import type { Product } from '../../types/product';
 import type { PaymentMethod } from '../../types/sale';
 import type { RootStackParamList } from '../../app/navigation/types';
@@ -48,22 +52,36 @@ const parseAmount = (value: string): number => {
   return Number.isFinite(amount) ? amount : 0;
 };
 
+const roundAmount = (amount: number): number =>
+  Math.round((amount + Number.EPSILON) * 100) / 100;
+
 const NewSaleScreen = ({ navigation }: Props) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
   const [discountInput, setDiscountInput] = useState('');
-  const [taxInput, setTaxInput] = useState('');
   const [paidInput, setPaidInput] = useState('');
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>('cash');
+
+  const [taxEnabled, setTaxEnabled] = useState(false);
+  const [taxRate, setTaxRate] = useState(0);
+  const [profileLoading, setProfileLoading] = useState(true);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    loadProducts();
+    loadInitialData();
   }, []);
+
+  const loadInitialData = async () => {
+    await Promise.all([
+      loadProducts(),
+      loadTaxSettings(),
+    ]);
+  };
 
   const loadProducts = async () => {
     try {
@@ -80,6 +98,33 @@ const NewSaleScreen = ({ navigation }: Props) => {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadTaxSettings = async () => {
+    try {
+      const profile = await businessProfileRepository.getProfile();
+
+      if (profile) {
+        const enabled = profile.tax_enabled === 1;
+        const rate = Number(profile.tax_rate);
+
+        setTaxEnabled(enabled);
+        setTaxRate(
+          enabled && Number.isFinite(rate) && rate >= 0
+            ? Math.min(rate, 100)
+            : 0,
+        );
+      }
+    } catch {
+      setTaxEnabled(false);
+      setTaxRate(0);
+      Alert.alert(
+        'Tax settings unavailable',
+        'Automatic tax has been disabled for this checkout. Check your business profile settings.',
+      );
+    } finally {
+      setProfileLoading(false);
     }
   };
 
@@ -101,21 +146,34 @@ const NewSaleScreen = ({ navigation }: Props) => {
 
   const subtotal = useMemo(
     () =>
-      cart.reduce(
-        (total, item) =>
-          total + item.product.selling_price * item.quantity,
-        0,
+      roundAmount(
+        cart.reduce(
+          (total, item) =>
+            total + item.product.selling_price * item.quantity,
+          0,
+        ),
       ),
     [cart],
   );
 
-  const discount = parseAmount(discountInput);
-  const tax = parseAmount(taxInput);
-  const total = Math.max(0, subtotal - discount + tax);
+  const discount = roundAmount(parseAmount(discountInput));
+
+  const taxableAmount = Math.max(0, subtotal - discount);
+
+  const tax = taxEnabled
+    ? roundAmount((taxableAmount * taxRate) / 100)
+    : 0;
+
+  const total = roundAmount(
+    Math.max(0, subtotal - discount + tax),
+  );
+
   const received = paidInput.trim()
     ? parseAmount(paidInput)
     : total;
-  const due = Math.max(0, total - received);
+
+  const due = roundAmount(Math.max(0, total - received));
+
   const itemCount = cart.reduce(
     (count, item) => count + item.quantity,
     0,
@@ -190,6 +248,14 @@ const NewSaleScreen = ({ navigation }: Props) => {
       return;
     }
 
+    if (profileLoading) {
+      Alert.alert(
+        'Please wait',
+        'Business tax settings are still loading.',
+      );
+      return;
+    }
+
     if (cart.length === 0) {
       Alert.alert('Empty cart', 'Add products before completing the sale.');
       return;
@@ -207,8 +273,12 @@ const NewSaleScreen = ({ navigation }: Props) => {
       return;
     }
 
-    if (!Number.isFinite(tax) || tax < 0) {
-      Alert.alert('Invalid tax', 'Enter a valid tax amount.');
+    if (
+      !Number.isFinite(tax) ||
+      tax < 0 ||
+      (taxEnabled && (taxRate < 0 || taxRate > 100))
+    ) {
+      Alert.alert('Invalid tax', 'Check your business tax settings.');
       return;
     }
 
@@ -244,7 +314,7 @@ const NewSaleScreen = ({ navigation }: Props) => {
 
       Alert.alert(
         'Sale completed',
-        `Invoice: ${result.invoiceNumber}\nTotal: ${formatCurrency(result.totalAmount)}\nPaid: ${formatCurrency(result.paidAmount)}\nDue: ${formatCurrency(result.dueAmount)}`,
+        `Invoice: ${result.invoiceNumber}\nSubtotal: ${formatCurrency(subtotal)}\nDiscount: ${formatCurrency(discount)}\nTax${taxEnabled ? ` (${taxRate}%)` : ''}: ${formatCurrency(tax)}\nTotal: ${formatCurrency(result.totalAmount)}\nPaid: ${formatCurrency(result.paidAmount)}\nDue: ${formatCurrency(result.dueAmount)}`,
         [
           {
             text: 'Done',
@@ -252,7 +322,6 @@ const NewSaleScreen = ({ navigation }: Props) => {
               setCart([]);
               setSearch('');
               setDiscountInput('');
-              setTaxInput('');
               setPaidInput('');
               setPaymentMethod('cash');
               loadProducts();
@@ -499,17 +568,28 @@ const NewSaleScreen = ({ navigation }: Props) => {
             />
           </View>
 
-          <View style={styles.amountInputRow}>
-            <Text style={styles.summaryLabel}>Tax (Rs.)</Text>
-            <TextInput
-              style={styles.amountInput}
-              value={taxInput}
-              onChangeText={setTaxInput}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              placeholderTextColor={theme.colors.textSecondary}
-            />
+          <View style={styles.summaryRow}>
+            <View style={styles.taxLabelContainer}>
+              <Text style={styles.summaryLabel}>Tax</Text>
+              <Text style={styles.inputHint}>
+                {taxEnabled
+                  ? `Automatic · ${taxRate}%`
+                  : 'Disabled in business settings'}
+              </Text>
+            </View>
+
+            <Text style={styles.summaryValue}>
+              {formatCurrency(tax)}
+            </Text>
           </View>
+
+          {taxEnabled && (
+            <View style={styles.taxCalculation}>
+              <Text style={styles.inputHint}>
+                Taxable amount: {formatCurrency(taxableAmount)}
+              </Text>
+            </View>
+          )}
 
           <View style={styles.summaryDivider} />
 
@@ -582,13 +662,14 @@ const NewSaleScreen = ({ navigation }: Props) => {
         <TouchableOpacity
           style={[
             styles.checkoutButton,
-            (saving || cart.length === 0) && styles.disabledButton,
+            (saving || cart.length === 0 || profileLoading) &&
+              styles.disabledButton,
           ]}
           onPress={handleCheckout}
-          disabled={saving || cart.length === 0}
+          disabled={saving || cart.length === 0 || profileLoading}
           activeOpacity={0.8}
         >
-          {saving ? (
+          {saving || profileLoading ? (
             <ActivityIndicator color={theme.colors.white} />
           ) : (
             <Text style={styles.checkoutButtonText}>
@@ -902,6 +983,13 @@ const styles = StyleSheet.create({
   },
   paidLabelContainer: {
     flex: 1,
+  },
+  taxLabelContainer: {
+    flex: 1,
+  },
+  taxCalculation: {
+    marginTop: -2,
+    marginBottom: theme.spacing.sm,
   },
   inputHint: {
     fontSize: 10,
