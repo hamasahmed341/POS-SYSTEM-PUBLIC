@@ -1,24 +1,29 @@
-import React from 'react';
+
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import type {
-  NativeStackScreenProps,
-} from '@react-navigation/native-stack';
+import type { CompositeScreenProps } from '@react-navigation/native';
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import ScreenContainer from '../../components/common/ScreenContainer';
 import type {
+  MainTabParamList,
   RootStackParamList,
 } from '../../app/navigation/types';
+import seedDemoData from '../../db/seed/seedDemoData';
 import theme from '../../theme';
 
-type Props = NativeStackScreenProps<
-  RootStackParamList,
-  'Settings'
+type Props = CompositeScreenProps<
+  BottomTabScreenProps<MainTabParamList, 'Settings'>,
+  NativeStackScreenProps<RootStackParamList>
 >;
 
 interface SettingsItemProps {
@@ -26,6 +31,7 @@ interface SettingsItemProps {
   description: string;
   icon: string;
   onPress: () => void;
+  disabled?: boolean;
 }
 
 const SettingsItem = ({
@@ -33,13 +39,15 @@ const SettingsItem = ({
   description,
   icon,
   onPress,
+  disabled = false,
 }: SettingsItemProps) => (
   <TouchableOpacity
-    style={styles.item}
+    style={[styles.item, disabled && styles.itemDisabled]}
     onPress={onPress}
     activeOpacity={0.75}
     accessibilityRole="button"
     accessibilityLabel={`${title}. ${description}`}
+    disabled={disabled}
   >
     <View style={styles.itemIcon}>
       <Text style={styles.itemIconText}>{icon}</Text>
@@ -57,6 +65,67 @@ const SettingsItem = ({
 );
 
 const SettingsTabScreen = ({ navigation }: Props) => {
+  const [isSeeding, setIsSeeding] = useState(false);
+
+  const runDemoSeed = async (): Promise<void> => {
+    if (isSeeding) {
+      return;
+    }
+
+    setIsSeeding(true);
+
+    try {
+      const result = await seedDemoData();
+
+      Alert.alert(
+        'Demo data ready',
+        [
+          result.message,
+          '',
+          `Categories created: ${result.categoriesCreated}`,
+          `Products created: ${result.productsCreated}`,
+          `Invoices created: ${result.invoicesCreated}`,
+          '',
+          'Open Products and Sales tabs to inspect the sample data.',
+        ].join('\n'),
+      );
+    } catch (error) {
+      Alert.alert(
+        'Demo data failed',
+        error instanceof Error
+          ? error.message
+          : 'An unexpected error occurred while loading demo data.',
+      );
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
+  const confirmDemoSeed = (): void => {
+    Alert.alert(
+      'Load demo data?',
+      [
+        'This will add sample categories, products and invoices.',
+        '',
+        'Existing business data will not be deleted.',
+        'Demo sales will change stock quantities.',
+        'No customer information will be created.',
+      ].join('\n'),
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Load demo data',
+          onPress: () => {
+            runDemoSeed().catch(() => undefined);
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <ScreenContainer style={styles.screen}>
       <ScrollView
@@ -116,6 +185,34 @@ const SettingsTabScreen = ({ navigation }: Props) => {
             onPress={() => navigation.navigate('BackupRestore')}
           />
         </View>
+
+        {__DEV__ && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              Development tools
+            </Text>
+
+            <SettingsItem
+              title={isSeeding ? 'Loading demo data...' : 'Load Demo Data'}
+              description="Add sample products and run sale, payment, cancellation and refund workflows."
+              icon="⚙"
+              onPress={confirmDemoSeed}
+              disabled={isSeeding}
+            />
+
+            {isSeeding && (
+              <View style={styles.loadingRow}>
+                <ActivityIndicator
+                  size="small"
+                  color={theme.colors.primary}
+                />
+                <Text style={styles.loadingText}>
+                  Preparing sample business data...
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         <View style={styles.versionCard}>
           <Text style={styles.versionBrand}>DastakPOS</Text>
@@ -178,6 +275,9 @@ const styles = StyleSheet.create({
     paddingVertical: theme.spacing.md,
     marginTop: theme.spacing.sm,
   },
+  itemDisabled: {
+    opacity: 0.55,
+  },
   itemIcon: {
     width: 42,
     height: 42,
@@ -210,6 +310,16 @@ const styles = StyleSheet.create({
   arrow: {
     color: theme.colors.textSecondary,
     fontSize: 23,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: theme.spacing.md,
+    gap: theme.spacing.sm,
+  },
+  loadingText: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
   },
   versionCard: {
     alignItems: 'center',
