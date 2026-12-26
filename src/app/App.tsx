@@ -1,41 +1,38 @@
-
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   StatusBar,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import RootNavigator from './navigation/RootNavigator';
 import initializeDatabase from '../db/migrations';
+import BrandLogo from '../components/common/BrandLogo';
 import theme from '../theme';
 
 const App = () => {
   const [isDatabaseReady, setIsDatabaseReady] = useState(false);
   const [databaseError, setDatabaseError] = useState<string | null>(null);
-  const [initializationAttempt, setInitializationAttempt] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
 
-    setIsDatabaseReady(false);
-    setDatabaseError(null);
-
     const setupDatabase = async () => {
       try {
+        setDatabaseError(null);
         await initializeDatabase();
 
         if (isMounted) {
           setIsDatabaseReady(true);
         }
       } catch (error) {
-        console.error('Database initialization failed:', error);
-
         if (isMounted) {
+          setIsDatabaseReady(false);
           setDatabaseError(
             error instanceof Error
               ? error.message
@@ -45,21 +42,17 @@ const App = () => {
       }
     };
 
-    setupDatabase().catch(error => {
-      console.error('Unexpected startup error:', error);
-
-      if (isMounted) {
-        setDatabaseError('Unable to prepare the application.');
-      }
-    });
+    setupDatabase().catch(() => undefined);
 
     return () => {
       isMounted = false;
     };
-  }, [initializationAttempt]);
+  }, [retryCount]);
 
   const handleRetry = () => {
-    setInitializationAttempt(current => current + 1);
+    setDatabaseError(null);
+    setIsDatabaseReady(false);
+    setRetryCount(current => current + 1);
   };
 
   return (
@@ -68,56 +61,44 @@ const App = () => {
 
       {databaseError ? (
         <View style={styles.centeredContainer}>
-          <View style={styles.errorIcon}>
-            <Text style={styles.errorIconText}>!</Text>
-          </View>
+          <BrandLogo />
 
           <Text style={styles.errorTitle}>
-            Unable to start DastakPOS
+            Database Initialization Failed
           </Text>
 
-          <Text style={styles.errorDescription}>
-            The local database could not be initialized. Your existing
-            business data has not been intentionally deleted.
+          <Text style={styles.errorMessage}>
+            {databaseError}
           </Text>
 
-          <View style={styles.errorMessageCard}>
-            <Text style={styles.errorMessageLabel}>
-              ERROR DETAILS
-            </Text>
-            <Text style={styles.errorMessage}>
-              {databaseError}
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.retryButton}
-            onPress={handleRetry}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Retry database initialization"
+          <Pressable
             testID="retry-database-button"
+            accessibilityRole="button"
+            onPress={handleRetry}
+            style={({ pressed }) => [
+              styles.retryButton,
+              pressed && styles.retryButtonPressed,
+            ]}
           >
             <Text style={styles.retryButtonText}>
               Retry
             </Text>
-          </TouchableOpacity>
+          </Pressable>
         </View>
       ) : isDatabaseReady ? (
         <RootNavigator />
       ) : (
         <View style={styles.centeredContainer}>
+          <BrandLogo />
+
           <ActivityIndicator
             size="large"
             color={theme.colors.primary}
+            style={styles.loader}
           />
 
-          <Text style={styles.loadingTitle}>
-            Preparing DastakPOS
-          </Text>
-
           <Text style={styles.loadingText}>
-            Checking your business data...
+            Preparing DastakPos...
           </Text>
         </View>
       )}
@@ -133,78 +114,45 @@ const styles = StyleSheet.create({
     padding: theme.spacing.xl,
     backgroundColor: theme.colors.background,
   },
-  loadingTitle: {
-    marginTop: theme.spacing.lg,
-    fontSize: 16,
-    fontWeight: '800',
-    color: theme.colors.text,
+  loader: {
+    marginTop: theme.spacing.xxl,
   },
   loadingText: {
-    marginTop: theme.spacing.sm,
-    fontSize: 13,
+    marginTop: theme.spacing.lg,
+    fontSize: 14,
+    fontWeight: '600',
     color: theme.colors.textSecondary,
   },
-  errorIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
-    backgroundColor: '#FEE2E2',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: theme.spacing.lg,
-  },
-  errorIconText: {
-    color: theme.colors.danger,
-    fontSize: 30,
-    fontWeight: '800',
-  },
   errorTitle: {
-    fontSize: 20,
-    fontWeight: '800',
+    marginTop: theme.spacing.xxl,
+    fontSize: 18,
+    fontWeight: '700',
+    color: theme.colors.danger,
+    textAlign: 'center',
+  },
+  errorMessage: {
+    marginTop: theme.spacing.md,
+    fontSize: 14,
     color: theme.colors.text,
     textAlign: 'center',
   },
-  errorDescription: {
-    marginTop: theme.spacing.sm,
-    fontSize: 13,
-    lineHeight: 20,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-  },
-  errorMessageCard: {
-    width: '100%',
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 13,
-    padding: theme.spacing.md,
-    marginTop: theme.spacing.xl,
-  },
-  errorMessageLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.sm,
-  },
-  errorMessage: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: theme.colors.danger,
-  },
   retryButton: {
-    width: '100%',
-    minHeight: 48,
-    backgroundColor: theme.colors.primary,
-    borderRadius: 12,
+    minWidth: 140,
+    marginTop: theme.spacing.xl,
+    paddingHorizontal: theme.spacing.xxl,
+    paddingVertical: theme.spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: theme.spacing.lg,
+    borderRadius: 10,
+    backgroundColor: theme.colors.primary,
+  },
+  retryButtonPressed: {
+    opacity: 0.8,
   },
   retryButtonText: {
     color: theme.colors.white,
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
   },
 });
 
