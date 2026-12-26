@@ -1,4 +1,3 @@
-
 import RNFS from 'react-native-fs';
 import {
   errorCodes,
@@ -16,7 +15,7 @@ import database from '../../db/connection/database';
 import type { DatabaseRow } from '../../db/types';
 
 const BACKUP_FORMAT = 'dastakpos-backup';
-const BACKUP_VERSION = 1;
+const BACKUP_VERSION = 2;
 const MAX_BACKUP_SIZE = 25 * 1024 * 1024;
 
 const BACKUP_TABLES = {
@@ -95,6 +94,16 @@ const BACKUP_TABLES = {
     'notes',
     'created_at',
   ],
+  refunds: [
+    'id',
+    'sale_id',
+    'amount',
+    'payment_method',
+    'reference_number',
+    'notes',
+    'stock_restocked',
+    'created_at',
+  ],
   inventory_movements: [
     'id',
     'product_id',
@@ -116,6 +125,7 @@ export interface BackupData {
   sales: DatabaseRow[];
   sale_items: DatabaseRow[];
   payments: DatabaseRow[];
+  refunds: DatabaseRow[];
   inventory_movements: DatabaseRow[];
 }
 
@@ -134,6 +144,7 @@ export interface BackupSummary {
   sales: number;
   saleItems: number;
   payments: number;
+  refunds: number;
   inventoryMovements: number;
 }
 
@@ -155,6 +166,7 @@ const createBackupPayload = async (): Promise<BackupFile> => {
     sales,
     sale_items,
     payments,
+    refunds,
     inventory_movements,
   ] = await Promise.all([
     getTableRows('business_profile'),
@@ -163,6 +175,7 @@ const createBackupPayload = async (): Promise<BackupFile> => {
     getTableRows('sales'),
     getTableRows('sale_items'),
     getTableRows('payments'),
+    getTableRows('refunds'),
     getTableRows('inventory_movements'),
   ]);
 
@@ -178,15 +191,14 @@ const createBackupPayload = async (): Promise<BackupFile> => {
       sales,
       sale_items,
       payments,
+      refunds,
       inventory_movements,
     },
   };
 };
 
 const getFileName = (): string => {
-  const timestamp = new Date()
-    .toISOString()
-    .replace(/[:.]/g, '-');
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
 
   return `dastakpos-backup-${timestamp}.json`;
 };
@@ -223,20 +235,19 @@ export const createAndExportBackup = async (): Promise<void> => {
 
 const isRecord = (
   value: unknown,
-): value is Record<string, unknown> => {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value)
-  );
-};
+): value is Record<string, unknown> =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value);
 
 const sanitizeRows = (
   value: unknown,
   table: BackupTable,
 ): DatabaseRow[] => {
   if (!Array.isArray(value)) {
-    throw new Error(`Invalid backup data: ${table} must be an array.`);
+    throw new Error(
+      `Invalid backup data: ${table} must be an array.`,
+    );
   }
 
   const allowedColumns = BACKUP_TABLES[table] as readonly string[];
@@ -262,8 +273,6 @@ const sanitizeRows = (
       }
     });
 
-    // Customer records are deliberately not part of backups.
-    // Restored sales must never reference a customer record.
     if (table === 'sales') {
       sanitizedRow.customer_id = null;
     }
@@ -274,24 +283,33 @@ const sanitizeRows = (
 
 const validateBackup = (value: unknown): BackupFile => {
   if (!isRecord(value)) {
-    throw new Error('The selected file is not a valid DastakPOS backup.');
+    throw new Error(
+      'The selected file is not a valid DastakPOS backup.',
+    );
   }
 
   if (
     value.format !== BACKUP_FORMAT ||
-    value.version !== BACKUP_VERSION ||
+    (value.version !== 1 && value.version !== 2) ||
     value.app !== 'DastakPOS'
   ) {
     throw new Error(
-      'Unsupported backup file. Select a backup created by this version of DastakPOS.',
+      'Unsupported backup file. Select a backup created by DastakPOS.',
     );
   }
 
   if (!isRecord(value.data)) {
-    throw new Error('The backup file does not contain valid data.');
+    throw new Error(
+      'The backup file does not contain valid data.',
+    );
   }
 
   const data = value.data;
+
+  const refunds =
+    value.version === 1
+      ? []
+      : sanitizeRows(data.refunds, 'refunds');
 
   const backup: BackupFile = {
     format: BACKUP_FORMAT,
@@ -311,6 +329,7 @@ const validateBackup = (value: unknown): BackupFile => {
       sales: sanitizeRows(data.sales, 'sales'),
       sale_items: sanitizeRows(data.sale_items, 'sale_items'),
       payments: sanitizeRows(data.payments, 'payments'),
+      refunds,
       inventory_movements: sanitizeRows(
         data.inventory_movements,
         'inventory_movements',
@@ -319,19 +338,18 @@ const validateBackup = (value: unknown): BackupFile => {
   };
 
   if (backup.data.business_profile.length > 1) {
-    throw new Error('The backup contains multiple business profiles.');
+    throw new Error(
+      'The backup contains multiple business profiles.',
+    );
   }
 
   return backup;
 };
 
-const getLocalFilePath = (uri: string): string => {
-  if (!uri.startsWith('file://')) {
-    return uri;
-  }
-
-  return decodeURIComponent(uri.replace(/^file:\/\//, ''));
-};
+const getLocalFilePath = (uri: string): string =>
+  uri.startsWith('file://')
+    ? decodeURIComponent(uri.replace(/^file:\/\//, ''))
+    : uri;
 
 export const selectBackupFile = async (): Promise<BackupFile | null> => {
   try {
@@ -352,7 +370,9 @@ export const selectBackupFile = async (): Promise<BackupFile | null> => {
       selectedFile.size !== null &&
       selectedFile.size > MAX_BACKUP_SIZE
     ) {
-      throw new Error('Backup file is too large. Maximum size is 25 MB.');
+      throw new Error(
+        'Backup file is too large. Maximum size is 25 MB.',
+      );
     }
 
     const [localCopy] = await keepLocalCopy({
@@ -412,6 +432,7 @@ const insertRows = async (
     }
 
     const placeholders = columns.map(() => '?').join(', ');
+
     const values = columns.map(
       column => row[column] as SQLiteValue,
     );
@@ -427,20 +448,22 @@ const insertRows = async (
 export const restoreBackup = async (
   backup: BackupFile,
 ): Promise<void> => {
-  // Validate again before changing the database.
   const validatedBackup = validateBackup(backup);
 
   await database.transaction(async transaction => {
-    // Delete dependent records before their parent records.
-    await transaction.executeAsync('DELETE FROM inventory_movements');
+    await transaction.executeAsync(
+      'DELETE FROM inventory_movements',
+    );
+    await transaction.executeAsync('DELETE FROM refunds');
     await transaction.executeAsync('DELETE FROM payments');
     await transaction.executeAsync('DELETE FROM sale_items');
     await transaction.executeAsync('DELETE FROM sales');
     await transaction.executeAsync('DELETE FROM products');
     await transaction.executeAsync('DELETE FROM categories');
-    await transaction.executeAsync('DELETE FROM business_profile');
+    await transaction.executeAsync(
+      'DELETE FROM business_profile',
+    );
 
-    // Restore parent records before dependent records.
     await insertRows(
       transaction,
       'business_profile',
@@ -479,6 +502,12 @@ export const restoreBackup = async (
 
     await insertRows(
       transaction,
+      'refunds',
+      validatedBackup.data.refunds,
+    );
+
+    await insertRows(
+      transaction,
       'inventory_movements',
       validatedBackup.data.inventory_movements,
     );
@@ -494,17 +523,15 @@ export const getBackupSummary = (
   sales: backup.data.sales.length,
   saleItems: backup.data.sale_items.length,
   payments: backup.data.payments.length,
+  refunds: backup.data.refunds.length,
   inventoryMovements: backup.data.inventory_movements.length,
 });
 
 export const isBackupPickerCancellation = (
   error: unknown,
-): boolean => {
-  return (
-    isErrorWithCode(error) &&
-    error.code === errorCodes.OPERATION_CANCELED
-  );
-};
+): boolean =>
+  isErrorWithCode(error) &&
+  error.code === errorCodes.OPERATION_CANCELED;
 
 const backupService = {
   createAndExportBackup,

@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,11 +13,15 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import ScreenContainer from '../../components/common/ScreenContainer';
-import { salesRepository } from '../../db/repositories';
+import {
+  saleClosureRepository,
+  salesRepository,
+} from '../../db/repositories';
 import receiptPrinter from '../../services/printer/receiptPrinter';
 import type {
   Payment,
   PaymentMethod,
+  Refund,
   Sale,
   SaleItem,
 } from '../../types/sale';
@@ -78,12 +81,14 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
   const [expandedSaleId, setExpandedSaleId] = useState<number | null>(null);
   const [items, setItems] = useState<SaleItem[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [refunds, setRefunds] = useState<Refund[]>([]);
 
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [savingPayment, setSavingPayment] = useState(false);
+  const [savingRefund, setSavingRefund] = useState(false);
   const [printingSaleId, setPrintingSaleId] = useState<number | null>(null);
   const [cancellingSaleId, setCancellingSaleId] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -92,6 +97,12 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
   const [paymentReference, setPaymentReference] = useState('');
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>('cash');
+
+  const [refundMethod, setRefundMethod] =
+    useState<PaymentMethod>('cash');
+  const [refundReference, setRefundReference] = useState('');
+  const [refundNotes, setRefundNotes] = useState('');
+  const [restockRefundItems, setRestockRefundItems] = useState(true);
 
   const loadSales = useCallback(async (isRefresh = false) => {
     try {
@@ -153,31 +164,66 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
     [sales],
   );
 
+  const resetRefundForm = () => {
+    setRefundMethod('cash');
+    setRefundReference('');
+    setRefundNotes('');
+    setRestockRefundItems(true);
+  };
+
+  const refreshSaleDetails = async (saleId: number) => {
+    const [
+      updatedSales,
+      updatedItems,
+      updatedPayments,
+      updatedRefunds,
+    ] = await Promise.all([
+      salesRepository.getAll(),
+      salesRepository.getItems(saleId),
+      salesRepository.getPayments(saleId),
+      saleClosureRepository.getRefunds(saleId),
+    ]);
+
+    setSales(updatedSales);
+    setItems(updatedItems);
+    setPayments(updatedPayments);
+    setRefunds(updatedRefunds);
+  };
+
   const openDetails = async (sale: Sale) => {
     if (expandedSaleId === sale.id) {
       setExpandedSaleId(null);
       setItems([]);
       setPayments([]);
+      setRefunds([]);
       return;
     }
 
     setExpandedSaleId(sale.id);
     setItems([]);
     setPayments([]);
+    setRefunds([]);
     setPaymentAmount('');
     setPaymentReference('');
     setPaymentMethod('cash');
+    resetRefundForm();
 
     try {
       setDetailsLoading(true);
 
-      const [saleItems, salePayments] = await Promise.all([
+      const [
+        saleItems,
+        salePayments,
+        saleRefunds,
+      ] = await Promise.all([
         salesRepository.getItems(sale.id),
         salesRepository.getPayments(sale.id),
+        saleClosureRepository.getRefunds(sale.id),
       ]);
 
       setItems(saleItems);
       setPayments(salePayments);
+      setRefunds(saleRefunds);
     } catch (detailsError) {
       Alert.alert(
         'Unable to load details',
@@ -197,7 +243,6 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
 
     try {
       setPrintingSaleId(sale.id);
-
       await receiptPrinter.printSaleReceipt(sale.id);
     } catch (printError) {
       Alert.alert(
@@ -247,16 +292,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
       setPaymentAmount('');
       setPaymentReference('');
 
-      const [updatedSales, updatedItems, updatedPayments] =
-        await Promise.all([
-          salesRepository.getAll(),
-          salesRepository.getItems(sale.id),
-          salesRepository.getPayments(sale.id),
-        ]);
-
-      setSales(updatedSales);
-      setItems(updatedItems);
-      setPayments(updatedPayments);
+      await refreshSaleDetails(sale.id);
 
       Alert.alert(
         'Payment received',
@@ -278,18 +314,8 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
     try {
       setCancellingSaleId(sale.id);
 
-      await salesRepository.cancelUnpaidSale(sale.id);
-
-      const [updatedSales, updatedItems, updatedPayments] =
-        await Promise.all([
-          salesRepository.getAll(),
-          salesRepository.getItems(sale.id),
-          salesRepository.getPayments(sale.id),
-        ]);
-
-      setSales(updatedSales);
-      setItems(updatedItems);
-      setPayments(updatedPayments);
+      await saleClosureRepository.cancelUnpaidSale(sale.id);
+      await refreshSaleDetails(sale.id);
 
       Alert.alert(
         'Sale cancelled',
@@ -340,6 +366,74 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
     );
   };
 
+  const performRefundSale = async (sale: Sale): Promise<void> => {
+    if (savingRefund) {
+      return;
+    }
+
+    try {
+      setSavingRefund(true);
+
+      await saleClosureRepository.refundSale({
+        sale_id: sale.id,
+        payment_method: refundMethod,
+        restock_items: restockRefundItems,
+        reference_number: refundReference.trim() || null,
+        notes: refundNotes.trim() || null,
+      });
+
+      resetRefundForm();
+      await refreshSaleDetails(sale.id);
+
+      Alert.alert(
+        'Refund recorded',
+        `A refund of ${formatCurrency(sale.paid_amount)} has been recorded.`,
+      );
+    } catch (refundError) {
+      Alert.alert(
+        'Unable to process refund',
+        refundError instanceof Error
+          ? refundError.message
+          : 'Please refresh and try again.',
+      );
+    } finally {
+      setSavingRefund(false);
+    }
+  };
+
+  const handleRefundSale = (sale: Sale) => {
+    if (
+      savingRefund ||
+      sale.paid_amount <= 0 ||
+      sale.status === 'cancelled' ||
+      sale.status === 'refunded'
+    ) {
+      return;
+    }
+
+    Alert.alert(
+      'Confirm full refund?',
+      [
+        `Invoice: ${sale.invoice_number}`,
+        `Refund amount: ${formatCurrency(sale.paid_amount)}`,
+        `Restock items: ${restockRefundItems ? 'Yes' : 'No'}`,
+        '',
+        'This records a refund for the full amount received. This action cannot be undone.',
+      ].join('\n'),
+      [
+        {
+          text: 'Go back',
+          style: 'cancel',
+        },
+        {
+          text: 'Confirm refund',
+          style: 'destructive',
+          onPress: () => performRefundSale(sale),
+        },
+      ],
+    );
+  };
+
   return (
     <ScreenContainer style={styles.screen}>
       <View style={styles.header}>
@@ -354,7 +448,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
         <View style={styles.headerText}>
           <Text style={styles.title}>Sales history</Text>
           <Text style={styles.subtitle}>
-            Invoices and payment records
+            Invoices, payments and refunds
           </Text>
         </View>
 
@@ -436,6 +530,24 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                 sale.paid_amount <= 0 &&
                 sale.status !== 'cancelled' &&
                 sale.status !== 'refunded';
+              const canRefund =
+                sale.paid_amount > 0 &&
+                sale.status !== 'cancelled' &&
+                sale.status !== 'refunded';
+
+              const statusStyle =
+                sale.status === 'completed'
+                  ? styles.completedBadge
+                  : sale.status === 'pending'
+                    ? styles.pendingBadge
+                    : styles.cancelledBadge;
+
+              const statusTextStyle =
+                sale.status === 'completed'
+                  ? styles.completedText
+                  : sale.status === 'pending'
+                    ? styles.pendingText
+                    : styles.cancelledText;
 
               return (
                 <View key={sale.id} style={styles.saleCard}>
@@ -458,26 +570,8 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                         {formatCurrency(sale.total_amount)}
                       </Text>
 
-                      <View
-                        style={[
-                          styles.statusBadge,
-                          sale.status === 'completed'
-                            ? styles.completedBadge
-                            : sale.status === 'pending'
-                              ? styles.pendingBadge
-                              : styles.cancelledBadge,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.statusText,
-                            sale.status === 'completed'
-                              ? styles.completedText
-                              : sale.status === 'pending'
-                                ? styles.pendingText
-                                : styles.cancelledText,
-                          ]}
-                        >
+                      <View style={[styles.statusBadge, statusStyle]}>
+                        <Text style={[styles.statusText, statusTextStyle]}>
                           {sale.status.toUpperCase()}
                         </Text>
                       </View>
@@ -486,7 +580,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
 
                   <View style={styles.saleSummary}>
                     <View>
-                      <Text style={styles.smallLabel}>Paid</Text>
+                      <Text style={styles.smallLabel}>Received</Text>
                       <Text style={styles.paidAmount}>
                         {formatCurrency(sale.paid_amount)}
                       </Text>
@@ -528,9 +622,7 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                             activeOpacity={0.8}
                           >
                             {printing ? (
-                              <ActivityIndicator
-                                color={theme.colors.white}
-                              />
+                              <ActivityIndicator color={theme.colors.white} />
                             ) : (
                               <Text style={styles.printButtonText}>
                                 Print receipt
@@ -552,15 +644,133 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                               activeOpacity={0.8}
                             >
                               {cancelling ? (
-                                <ActivityIndicator
-                                  color={theme.colors.danger}
-                                />
+                                <ActivityIndicator color={theme.colors.danger} />
                               ) : (
                                 <Text style={styles.cancelButtonText}>
                                   Cancel unpaid sale
                                 </Text>
                               )}
                             </TouchableOpacity>
+                          )}
+
+                          {canRefund && (
+                            <>
+                              <View style={styles.detailDivider} />
+
+                              <Text style={styles.detailsTitle}>
+                                Refund sale
+                              </Text>
+
+                              <Text style={styles.refundAmount}>
+                                Full refund: {formatCurrency(sale.paid_amount)}
+                              </Text>
+
+                              <Text style={styles.inputLabel}>
+                                Refund method
+                              </Text>
+
+                              <View style={styles.paymentMethods}>
+                                {PAYMENT_METHODS.map(method => {
+                                  const selected =
+                                    refundMethod === method.value;
+
+                                  return (
+                                    <TouchableOpacity
+                                      key={method.value}
+                                      style={[
+                                        styles.paymentMethod,
+                                        selected &&
+                                          styles.paymentMethodSelected,
+                                      ]}
+                                      onPress={() =>
+                                        setRefundMethod(method.value)
+                                      }
+                                      activeOpacity={0.7}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.paymentMethodText,
+                                          selected &&
+                                            styles.paymentMethodTextSelected,
+                                        ]}
+                                      >
+                                        {method.label}
+                                      </Text>
+                                    </TouchableOpacity>
+                                  );
+                                })}
+                              </View>
+
+                              <TextInput
+                                style={styles.paymentInput}
+                                value={refundReference}
+                                onChangeText={setRefundReference}
+                                placeholder="Refund reference (optional)"
+                                placeholderTextColor={
+                                  theme.colors.textSecondary
+                                }
+                                autoCapitalize="none"
+                              />
+
+                              <TextInput
+                                style={[styles.paymentInput, styles.notesInput]}
+                                value={refundNotes}
+                                onChangeText={setRefundNotes}
+                                placeholder="Refund notes (optional)"
+                                placeholderTextColor={
+                                  theme.colors.textSecondary
+                                }
+                                multiline
+                              />
+
+                              <TouchableOpacity
+                                style={styles.restockOption}
+                                onPress={() =>
+                                  setRestockRefundItems(value => !value)
+                                }
+                                activeOpacity={0.7}
+                              >
+                                <View
+                                  style={[
+                                    styles.checkbox,
+                                    restockRefundItems &&
+                                      styles.checkboxSelected,
+                                  ]}
+                                >
+                                  {restockRefundItems ? (
+                                    <Text style={styles.checkboxTick}>✓</Text>
+                                  ) : null}
+                                </View>
+                                <View style={styles.restockTextContainer}>
+                                  <Text style={styles.restockTitle}>
+                                    Return items to stock
+                                  </Text>
+                                  <Text style={styles.restockDescription}>
+                                    Restore refunded quantities to inventory.
+                                  </Text>
+                                </View>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={[
+                                  styles.refundButton,
+                                  savingRefund && styles.disabledButton,
+                                ]}
+                                disabled={savingRefund}
+                                onPress={() => handleRefundSale(sale)}
+                                activeOpacity={0.8}
+                              >
+                                {savingRefund ? (
+                                  <ActivityIndicator
+                                    color={theme.colors.white}
+                                  />
+                                ) : (
+                                  <Text style={styles.refundButtonText}>
+                                    Confirm full refund
+                                  </Text>
+                                )}
+                              </TouchableOpacity>
+                            </>
                           )}
 
                           <Text style={styles.detailsTitle}>Items</Text>
@@ -648,6 +858,49 @@ const SalesHistoryScreen = ({ navigation }: Props) => {
                                 </Text>
                               </View>
                             ))
+                          )}
+
+                          {refunds.length > 0 && (
+                            <>
+                              <View style={styles.detailDivider} />
+                              <Text style={styles.detailsTitle}>
+                                Refund history
+                              </Text>
+
+                              {refunds.map(refund => (
+                                <View
+                                  key={refund.id}
+                                  style={styles.paymentHistoryRow}
+                                >
+                                  <View style={styles.itemInformation}>
+                                    <Text style={styles.refundMethodLabel}>
+                                      {refund.payment_method.toUpperCase()} REFUND
+                                    </Text>
+                                    <Text style={styles.itemMeta}>
+                                      {formatDate(refund.created_at)}
+                                    </Text>
+                                    <Text style={styles.itemMeta}>
+                                      Stock restocked:{' '}
+                                      {refund.stock_restocked ? 'Yes' : 'No'}
+                                    </Text>
+                                    {refund.reference_number ? (
+                                      <Text style={styles.itemMeta}>
+                                        Ref: {refund.reference_number}
+                                      </Text>
+                                    ) : null}
+                                    {refund.notes ? (
+                                      <Text style={styles.itemMeta}>
+                                        {refund.notes}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+
+                                  <Text style={styles.refundAmount}>
+                                    -{formatCurrency(refund.amount)}
+                                  </Text>
+                                </View>
+                              ))}
+                            </>
                           )}
 
                           {sale.due_amount > 0 &&
@@ -1021,6 +1274,72 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  refundButton: {
+    minHeight: 46,
+    backgroundColor: theme.colors.danger,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: theme.spacing.sm,
+    marginBottom: theme.spacing.lg,
+  },
+  refundButtonText: {
+    color: theme.colors.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  refundAmount: {
+    color: theme.colors.danger,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  refundMethodLabel: {
+    color: theme.colors.danger,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  restockOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 10,
+    padding: theme.spacing.md,
+    marginTop: theme.spacing.xs,
+  },
+  checkbox: {
+    width: 21,
+    height: 21,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxSelected: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  checkboxTick: {
+    color: theme.colors.white,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  restockTextContainer: {
+    flex: 1,
+    marginLeft: theme.spacing.sm,
+  },
+  restockTitle: {
+    color: theme.colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  restockDescription: {
+    color: theme.colors.textSecondary,
+    fontSize: 10,
+    marginTop: 3,
+  },
   disabledButton: {
     opacity: 0.6,
   },
@@ -1094,7 +1413,7 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.sm,
   },
   paymentInput: {
-    height: 44,
+    minHeight: 44,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
@@ -1103,6 +1422,11 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     fontSize: 12,
     marginBottom: theme.spacing.sm,
+  },
+  notesInput: {
+    minHeight: 70,
+    textAlignVertical: 'top',
+    paddingTop: theme.spacing.md,
   },
   inputLabel: {
     color: theme.colors.textSecondary,

@@ -47,6 +47,17 @@ export interface Payment {
   created_at: string;
 }
 
+export interface Refund {
+  id: number;
+  sale_id: number;
+  amount: number;
+  payment_method: PaymentMethod;
+  reference_number: string | null;
+  notes: string | null;
+  stock_restocked: number;
+  created_at: string;
+}
+
 export interface CreateSaleItemInput {
   product_id: number;
   quantity: number;
@@ -71,6 +82,14 @@ export interface CollectPaymentInput {
   sale_id: number;
   amount: number;
   payment_method: PaymentMethod;
+  reference_number?: string | null;
+  notes?: string | null;
+}
+
+export interface RefundSaleInput {
+  sale_id: number;
+  payment_method: PaymentMethod;
+  restock_items: boolean;
   reference_number?: string | null;
   notes?: string | null;
 }

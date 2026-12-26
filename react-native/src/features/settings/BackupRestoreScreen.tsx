@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -96,6 +95,7 @@ const BackupRestoreScreen = ({ navigation }: Props) => {
         `• ${summary.categories} categories`,
         `• ${summary.sales} sales`,
         `• ${summary.payments} payments`,
+        `• ${summary.refunds} refunds`,
         `• ${summary.inventoryMovements} inventory movements`,
         '',
         'This action cannot be undone. Customer records are not included or restored.',
@@ -134,7 +134,6 @@ const BackupRestoreScreen = ({ navigation }: Props) => {
       const summary = getBackupSummary(backup);
 
       setBusyAction(null);
-
       showRestoreConfirmation(backup, summary);
     } catch (error) {
       showError(error);
@@ -213,6 +212,7 @@ const BackupRestoreScreen = ({ navigation }: Props) => {
               'Product categories',
               'Sales and sale items',
               'Payments and payment history',
+              'Refunds and refund history',
               'Inventory movement history',
             ].map(item => (
               <View key={item} style={styles.informationRow}>
@@ -229,9 +229,7 @@ const BackupRestoreScreen = ({ navigation }: Props) => {
             ]}
             activeOpacity={0.8}
             disabled={isBusy}
-            onPress={() => {
-              handleExport();
-            }}
+            onPress={handleExport}
             accessibilityRole="button"
           >
             {renderBusyIndicator('export')}
@@ -254,8 +252,9 @@ const BackupRestoreScreen = ({ navigation }: Props) => {
             <Text style={styles.warningTitle}>Important</Text>
             <Text style={styles.warningDescription}>
               Restoring replaces your current products, categories,
-              business profile, sales, payments and inventory history.
-              Make a backup of your current data first if you may need it.
+              business profile, sales, payments, refunds and inventory
+              history. Make a backup of your current data first if you
+              may need it.
             </Text>
           </View>
 
@@ -266,9 +265,7 @@ const BackupRestoreScreen = ({ navigation }: Props) => {
             ]}
             activeOpacity={0.8}
             disabled={isBusy}
-            onPress={() => {
-              handleImport();
-            }}
+            onPress={handleImport}
             accessibilityRole="button"
           >
             {renderBusyIndicator('import')}

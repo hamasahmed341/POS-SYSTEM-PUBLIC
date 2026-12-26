@@ -1,9 +1,13 @@
-
 import database from '../connection/database';
 import type { MigrationRow } from '../types';
-import initialSchemaMigration from './001_initial_schema';
 
-const migrations = [initialSchemaMigration];
+import initialSchemaMigration from './001_initial_schema';
+import refundsMigration from './002_refunds';
+
+const migrations = [
+  initialSchemaMigration,
+  refundsMigration,
+];
 
 const initializeDatabase = async (): Promise<void> => {
   await database.executeAsync('PRAGMA foreign_keys = ON');
