@@ -1,3 +1,4 @@
+
 import React, {
   useCallback,
   useEffect,
@@ -5,6 +6,7 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -12,6 +14,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import RNFS from 'react-native-fs';
+import {
+  saveDocuments,
+} from '@react-native-documents/picker';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import ScreenContainer from '../../components/common/ScreenContainer';
@@ -36,6 +42,9 @@ const rangeOptions: Array<{
   { label: '30 days', value: '30days' },
   { label: 'All time', value: 'all' },
 ];
+
+const getRangeLabel = (range: ReportRange): string =>
+  rangeOptions.find(option => option.value === range)?.label ?? 'Report';
 
 const getLocalDateString = (date: Date): string => {
   const year = date.getFullYear();
@@ -123,6 +132,74 @@ const formatTrendLabel = (period: string): string => {
   });
 };
 
+const escapeCsvValue = (value: string | number): string => {
+  const text = String(value);
+  return `"${text.replace(/"/g, '""')}"`;
+};
+
+const createCsvRow = (values: Array<string | number>): string =>
+  values.map(escapeCsvValue).join(',');
+
+const createReportCsv = (
+  range: ReportRange,
+  summary: ReportSummary,
+  trend: SalesTrendPoint[],
+  products: TopSellingProduct[],
+): string => {
+  const rows: string[] = [];
+
+  rows.push(createCsvRow(['DastakPOS Report']));
+  rows.push(createCsvRow(['Report period', getRangeLabel(range)]));
+  rows.push(createCsvRow(['Generated at', new Date().toLocaleString()]));
+  rows.push('');
+
+  rows.push(createCsvRow(['Performance Summary']));
+  rows.push(createCsvRow(['Metric', 'Value']));
+  rows.push(createCsvRow(['Transactions', summary.salesCount]));
+  rows.push(createCsvRow(['Total sales revenue', summary.revenue]));
+  rows.push(createCsvRow(['Payments collected', summary.collected]));
+  rows.push(createCsvRow(['Outstanding balance', summary.outstanding]));
+  rows.push(createCsvRow(['Estimated profit', summary.estimatedProfit]));
+  rows.push(createCsvRow(['Refund amount', summary.refundAmount]));
+  rows.push(createCsvRow(['Refund count', summary.refundsCount]));
+  rows.push('');
+
+  rows.push(createCsvRow(['Sales Trend']));
+  rows.push(createCsvRow(['Period', 'Revenue', 'Transactions']));
+
+  trend.forEach(item => {
+    rows.push(
+      createCsvRow([
+        item.period,
+        item.revenue,
+        item.salesCount,
+      ]),
+    );
+  });
+
+  rows.push('');
+  rows.push(createCsvRow(['Best-selling Products']));
+  rows.push(
+    createCsvRow([
+      'Product',
+      'Quantity sold',
+      'Revenue',
+    ]),
+  );
+
+  products.forEach(product => {
+    rows.push(
+      createCsvRow([
+        product.productName,
+        product.quantitySold,
+        product.revenue,
+      ]),
+    );
+  });
+
+  return `\uFEFF${rows.join('\n')}`;
+};
+
 interface SummaryCardProps {
   title: string;
   value: string;
@@ -192,6 +269,7 @@ const ReportsScreen = (_props: Props) => {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadReports = useCallback(
@@ -241,6 +319,61 @@ const ReportsScreen = (_props: Props) => {
     loadReports(false);
   };
 
+  const handleExport = async () => {
+    if (exporting || !summary) {
+      return;
+    }
+
+    const fileName = `dastakpos-report-${selectedRange}-${getLocalDateString(
+      new Date(),
+    )}.csv`;
+
+    const filePath = `${RNFS.CachesDirectoryPath}/${fileName}`;
+
+    try {
+      setExporting(true);
+
+      const csvContent = createReportCsv(
+        selectedRange,
+        summary,
+        trend,
+        topProducts,
+      );
+
+      await RNFS.writeFile(filePath, csvContent, 'utf8');
+
+      const [savedFile] = await saveDocuments({
+        sourceUris: [`file://${filePath}`],
+        fileName,
+        mimeType: 'text/csv',
+      });
+
+      if (savedFile?.error) {
+        throw new Error(savedFile.error);
+      }
+
+      Alert.alert(
+        'Report exported',
+        'Your CSV report has been saved successfully.',
+      );
+    } catch (exportError) {
+      Alert.alert(
+        'Export failed',
+        exportError instanceof Error
+          ? exportError.message
+          : 'Unable to export this report. Please try again.',
+      );
+    } finally {
+      const fileExists = await RNFS.exists(filePath);
+
+      if (fileExists) {
+        await RNFS.unlink(filePath);
+      }
+
+      setExporting(false);
+    }
+  };
+
   const maxRevenue = Math.max(
     ...trend.map(item => item.revenue),
     1,
@@ -265,7 +398,7 @@ const ReportsScreen = (_props: Props) => {
         }
       >
         <View style={styles.header}>
-          <View>
+          <View style={styles.headerTextContainer}>
             <Text style={styles.eyebrow}>BUSINESS OVERVIEW</Text>
             <Text style={styles.heading}>Reports</Text>
             <Text style={styles.headerDescription}>
@@ -273,9 +406,29 @@ const ReportsScreen = (_props: Props) => {
             </Text>
           </View>
 
-          <View style={styles.headerBadge}>
-            <Text style={styles.headerBadgeText}>R</Text>
-          </View>
+          <TouchableOpacity
+            style={[
+              styles.exportButton,
+              (loading || exporting || !summary) &&
+                styles.exportButtonDisabled,
+            ]}
+            onPress={handleExport}
+            disabled={loading || exporting || !summary}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Export report as CSV"
+          >
+            {exporting ? (
+              <ActivityIndicator
+                size="small"
+                color={theme.colors.white}
+              />
+            ) : (
+              <Text style={styles.exportButtonText}>
+                Export CSV
+              </Text>
+            )}
+          </TouchableOpacity>
         </View>
 
         <View style={styles.filterSection}>
@@ -574,6 +727,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: theme.spacing.xl,
   },
+  headerTextContainer: {
+    flex: 1,
+    marginRight: theme.spacing.sm,
+  },
   eyebrow: {
     color: theme.colors.textSecondary,
     fontSize: 10,
@@ -591,17 +748,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
   },
-  headerBadge: {
-    width: 46,
-    height: 46,
-    borderRadius: 15,
-    backgroundColor: theme.colors.secondary,
+  exportButton: {
+    minHeight: 40,
+    paddingHorizontal: theme.spacing.md,
+    backgroundColor: theme.colors.primary,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerBadgeText: {
+  exportButtonDisabled: {
+    opacity: 0.5,
+  },
+  exportButtonText: {
     color: theme.colors.white,
-    fontSize: 18,
+    fontSize: 11,
     fontWeight: '800',
   },
   filterSection: {
