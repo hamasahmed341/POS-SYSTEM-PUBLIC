@@ -88,7 +88,7 @@ const renderItem = (item: SaleItem): string => {
       ${sku}
       <div class="product-bottom">
         <div class="product-calculation">
-          ${quantity} × ${unitPrice}
+          ${quantity} x ${unitPrice}
           ${discount}
         </div>
         <div class="product-price">${total}</div>
@@ -169,7 +169,6 @@ const buildReceiptHtml = (
       `
       : `
         <div class="settled-box">
-          <span>✓</span>
           <strong>FULLY PAID</strong>
         </div>
       `;
@@ -181,15 +180,20 @@ const buildReceiptHtml = (
         <meta charset="utf-8" />
         <meta
           name="viewport"
-          content="width=device-width, initial-scale=1, maximum-scale=1"
+          content="width=device-width, initial-scale=1"
         />
 
         <title>Receipt ${safeInvoice}</title>
 
         <style>
+          /*
+           * Do not force 58mm or 80mm here.
+           * The selected paper size in Android's print service
+           * determines the available printable width.
+           */
           @page {
-            size: 80mm auto;
-            margin: 3mm;
+            size: auto;
+            margin: 2mm;
           }
 
           * {
@@ -210,65 +214,63 @@ const buildReceiptHtml = (
 
           body {
             font-size: 10px;
-            line-height: 1.4;
+            line-height: 1.35;
           }
 
           .receipt {
             width: 100%;
-            max-width: 72mm;
+            max-width: 76mm;
             margin: 0 auto;
             padding: 0;
           }
 
           .header {
             text-align: center;
-            padding: 2mm 0 3mm;
+            padding: 1mm 0 3mm;
           }
 
           .brand-mark {
             display: inline-block;
-            width: 35px;
-            height: 35px;
-            line-height: 35px;
+            width: 29px;
+            height: 29px;
+            line-height: 26px;
             border: 2px solid #000000;
-            border-radius: 9px;
-            font-size: 14px;
+            border-radius: 6px;
+            font-size: 12px;
             font-weight: 900;
-            letter-spacing: -1px;
-            margin-bottom: 7px;
+            margin-bottom: 5px;
           }
 
           .business-name {
-            font-size: 19px;
+            font-size: 17px;
             line-height: 1.2;
             font-weight: 900;
-            letter-spacing: -0.5px;
             overflow-wrap: anywhere;
           }
 
           .business-details {
-            margin-top: 5px;
+            margin-top: 4px;
             font-size: 9px;
-            line-height: 1.5;
+            line-height: 1.4;
             color: #333333;
             overflow-wrap: anywhere;
           }
 
           .receipt-label {
             display: inline-block;
-            margin-top: 12px;
-            padding: 4px 12px;
+            margin-top: 8px;
+            padding: 3px 9px;
             border: 1px solid #000000;
-            border-radius: 20px;
+            border-radius: 3px;
             font-size: 9px;
             font-weight: 800;
-            letter-spacing: 2px;
+            letter-spacing: 1px;
           }
 
           .divider {
             border: 0;
             border-top: 1px dashed #555555;
-            margin: 10px 0;
+            margin: 8px 0;
             height: 0;
           }
 
@@ -277,23 +279,28 @@ const buildReceiptHtml = (
           }
 
           .invoice-box {
-            padding: 2px 0;
+            padding: 1px 0;
           }
 
           .invoice-number {
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 900;
             overflow-wrap: anywhere;
-            margin-bottom: 7px;
+            margin: 3px 0 6px;
           }
 
           .invoice-meta {
             display: flex;
             justify-content: space-between;
-            align-items: center;
-            gap: 8px;
+            align-items: flex-start;
+            gap: 5px;
             margin-top: 4px;
             font-size: 9px;
+          }
+
+          .invoice-meta strong {
+            text-align: right;
+            overflow-wrap: anywhere;
           }
 
           .muted {
@@ -302,16 +309,11 @@ const buildReceiptHtml = (
 
           .status {
             display: inline-block;
-            padding: 2px 7px;
+            padding: 2px 5px;
             border: 1px solid #000000;
-            border-radius: 3px;
+            border-radius: 2px;
             font-size: 8px;
             font-weight: 800;
-            letter-spacing: 0.5px;
-          }
-
-          .status-completed {
-            background: #ffffff;
           }
 
           .status-pending {
@@ -325,28 +327,29 @@ const buildReceiptHtml = (
           .section-heading {
             font-size: 10px;
             font-weight: 900;
-            letter-spacing: 1.2px;
-            margin-bottom: 8px;
+            letter-spacing: 0.8px;
+            margin-bottom: 7px;
           }
 
           .items-heading {
             display: flex;
             justify-content: space-between;
-            padding-bottom: 6px;
+            gap: 5px;
+            padding-bottom: 5px;
             border-bottom: 1.5px solid #000000;
-            font-size: 9px;
+            font-size: 8px;
             font-weight: 900;
-            letter-spacing: 0.5px;
           }
 
           .product {
-            padding: 8px 0;
+            padding: 7px 0;
             border-bottom: 1px dashed #aaaaaa;
             page-break-inside: avoid;
+            break-inside: avoid;
           }
 
           .product-name {
-            font-size: 11px;
+            font-size: 10px;
             line-height: 1.35;
             font-weight: 800;
             overflow-wrap: anywhere;
@@ -356,13 +359,14 @@ const buildReceiptHtml = (
             color: #555555;
             font-size: 8px;
             margin-top: 2px;
+            overflow-wrap: anywhere;
           }
 
           .product-bottom {
             display: flex;
             justify-content: space-between;
             align-items: flex-start;
-            gap: 8px;
+            gap: 5px;
             margin-top: 4px;
           }
 
@@ -370,6 +374,8 @@ const buildReceiptHtml = (
             color: #444444;
             font-size: 9px;
             flex: 1;
+            min-width: 0;
+            overflow-wrap: anywhere;
           }
 
           .item-extra {
@@ -378,7 +384,7 @@ const buildReceiptHtml = (
           }
 
           .product-price {
-            font-size: 10px;
+            font-size: 9px;
             font-weight: 800;
             white-space: nowrap;
             text-align: right;
@@ -387,7 +393,8 @@ const buildReceiptHtml = (
           .quantity-summary {
             display: flex;
             justify-content: space-between;
-            padding: 8px 0 2px;
+            gap: 5px;
+            padding: 7px 0 1px;
             font-size: 9px;
             color: #444444;
           }
@@ -395,10 +402,10 @@ const buildReceiptHtml = (
           .summary-row {
             display: flex;
             justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            margin: 6px 0;
-            font-size: 10px;
+            align-items: flex-start;
+            gap: 6px;
+            margin: 5px 0;
+            font-size: 9px;
           }
 
           .summary-label {
@@ -415,22 +422,23 @@ const buildReceiptHtml = (
             display: flex;
             justify-content: space-between;
             align-items: center;
-            gap: 8px;
-            margin-top: 9px;
-            padding: 10px 9px;
+            gap: 5px;
+            margin-top: 8px;
+            padding: 8px 7px;
             background: #000000;
             color: #ffffff;
-            border-radius: 5px;
+            border-radius: 2px;
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
 
           .grand-total-label {
-            font-size: 11px;
+            font-size: 10px;
             font-weight: 800;
-            letter-spacing: 0.8px;
           }
 
           .grand-total-value {
-            font-size: 15px;
+            font-size: 13px;
             font-weight: 900;
             white-space: nowrap;
           }
@@ -441,50 +449,45 @@ const buildReceiptHtml = (
           }
 
           .balance-box {
-            border: 1.5px solid #000000;
-            border-radius: 5px;
-            padding: 9px;
-            margin-top: 9px;
+            border: 1px solid #000000;
+            border-radius: 2px;
+            padding: 7px;
+            margin-top: 8px;
             text-align: center;
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
 
           .balance-label {
             font-size: 9px;
             font-weight: 900;
-            letter-spacing: 1.3px;
+            letter-spacing: 1px;
           }
 
           .balance-amount {
-            font-size: 17px;
+            font-size: 15px;
             font-weight: 900;
             margin-top: 3px;
           }
 
           .settled-box {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 6px;
-            margin-top: 9px;
-            padding: 8px;
+            text-align: center;
+            margin-top: 8px;
+            padding: 7px;
             border: 1px dashed #000000;
-            border-radius: 5px;
-            font-size: 10px;
+            border-radius: 2px;
+            font-size: 9px;
             letter-spacing: 1px;
-          }
-
-          .settled-box span {
-            font-size: 14px;
-            font-weight: 900;
           }
 
           .payment-row {
             display: flex;
             justify-content: space-between;
-            gap: 8px;
-            padding: 7px 0;
+            gap: 6px;
+            padding: 6px 0;
             border-bottom: 1px dashed #aaaaaa;
             page-break-inside: avoid;
+            break-inside: avoid;
           }
 
           .payment-information {
@@ -493,7 +496,7 @@ const buildReceiptHtml = (
           }
 
           .payment-method {
-            font-size: 10px;
+            font-size: 9px;
             font-weight: 800;
           }
 
@@ -506,7 +509,7 @@ const buildReceiptHtml = (
           }
 
           .payment-amount {
-            font-size: 10px;
+            font-size: 9px;
             font-weight: 800;
             white-space: nowrap;
             text-align: right;
@@ -519,34 +522,131 @@ const buildReceiptHtml = (
 
           .footer {
             text-align: center;
-            padding: 12px 0 3px;
+            padding: 9px 0 2px;
           }
 
           .thank-you {
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 900;
-            letter-spacing: 0.3px;
           }
 
           .footer-message {
             color: #444444;
             font-size: 9px;
-            margin-top: 4px;
+            margin-top: 3px;
           }
 
           .footer-brand {
             font-size: 8px;
             font-weight: 800;
-            letter-spacing: 1.5px;
-            margin-top: 10px;
+            letter-spacing: 1px;
+            margin-top: 8px;
           }
 
           .footer-end {
             border-top: 1px dashed #555555;
-            margin-top: 10px;
-            padding-top: 7px;
+            margin-top: 8px;
+            padding-top: 6px;
             color: #555555;
             font-size: 8px;
+          }
+
+          /*
+           * Narrow-paper adjustments.
+           * These apply when the print WebView reports a
+           * printable width around 58mm.
+           */
+          @media screen and (max-width: 60mm),
+                 print and (max-width: 60mm) {
+            body {
+              font-size: 9px;
+              line-height: 1.3;
+            }
+
+            .receipt {
+              max-width: 54mm;
+            }
+
+            .header {
+              padding-bottom: 2mm;
+            }
+
+            .brand-mark {
+              width: 25px;
+              height: 25px;
+              line-height: 22px;
+              font-size: 11px;
+              margin-bottom: 4px;
+            }
+
+            .business-name {
+              font-size: 14px;
+            }
+
+            .business-details {
+              font-size: 8px;
+            }
+
+            .receipt-label {
+              margin-top: 6px;
+              font-size: 8px;
+            }
+
+            .divider {
+              margin: 6px 0;
+            }
+
+            .invoice-number {
+              font-size: 11px;
+            }
+
+            .invoice-meta {
+              font-size: 8px;
+              gap: 3px;
+            }
+
+            .section-heading {
+              font-size: 9px;
+            }
+
+            .product {
+              padding: 6px 0;
+            }
+
+            .product-name {
+              font-size: 9px;
+            }
+
+            .product-calculation,
+            .product-price {
+              font-size: 8px;
+            }
+
+            .summary-row {
+              font-size: 8px;
+              gap: 4px;
+            }
+
+            .grand-total {
+              padding: 7px 5px;
+            }
+
+            .grand-total-label {
+              font-size: 9px;
+            }
+
+            .grand-total-value {
+              font-size: 11px;
+            }
+
+            .balance-amount {
+              font-size: 13px;
+            }
+
+            .payment-method,
+            .payment-amount {
+              font-size: 8px;
+            }
           }
 
           @media print {
@@ -559,7 +659,7 @@ const buildReceiptHtml = (
 
             .receipt {
               width: 100%;
-              max-width: none;
+              margin: 0 auto;
             }
 
             .product,
@@ -567,6 +667,7 @@ const buildReceiptHtml = (
             .grand-total,
             .balance-box {
               page-break-inside: avoid;
+              break-inside: avoid;
             }
           }
         </style>
