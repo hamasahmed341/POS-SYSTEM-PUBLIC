@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -64,7 +65,7 @@ const App = () => {
           <BrandLogo />
 
           <Text style={styles.errorTitle}>
-            Database Initialization Failed
+            Unable to start DastakPOS
           </Text>
 
           <Text style={styles.errorMessage}>
@@ -98,7 +99,7 @@ const App = () => {
           />
 
           <Text style={styles.loadingText}>
-            Preparing DastakPos...
+            Preparing DastakPOS...
           </Text>
         </View>
       )}
