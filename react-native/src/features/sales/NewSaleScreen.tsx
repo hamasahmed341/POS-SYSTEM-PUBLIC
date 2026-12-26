@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -72,65 +71,56 @@ const NewSaleScreen = ({ navigation }: Props) => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    loadInitialData();
+  const loadProducts = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
+
+      const result = await productRepository.getAll();
+      setProducts(result);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'Unable to load products.',
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const loadInitialData = useCallback(async () => {
-    await Promise.all([
-      loadProducts(),
-      loadTaxSettings(),
-    ]);
-  }, [loadProducts, loadTaxSettings]);
+  const loadTaxSettings = useCallback(async () => {
+    try {
+      const profile = await businessProfileRepository.getProfile();
+
+      if (profile) {
+        const enabled = profile.tax_enabled === 1;
+        const rate = Number(profile.tax_rate);
+
+        setTaxEnabled(enabled);
+        setTaxRate(
+          enabled && Number.isFinite(rate) && rate >= 0
+            ? Math.min(rate, 100)
+            : 0,
+        );
+      }
+    } catch {
+      setTaxEnabled(false);
+      setTaxRate(0);
+
+      Alert.alert(
+        'Tax settings unavailable',
+        'Automatic tax has been disabled for this checkout. Check your business profile settings.',
+      );
+    } finally {
+      setProfileLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    void loadInitialData();
-  }, [loadInitialData]);
-  const loadProducts = useCallback(async () => {
-      try {
-        setLoading(true);
-        setError('');
-
-        const result = await productRepository.getAll();
-        setProducts(result);
-      } catch (loadError) {
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : 'Unable to load products.',
-        );
-      } finally {
-        setLoading(false);
-      }
-    }, []);
-
-  const loadTaxSettings = useCallback(async () => {
-      try {
-        const profile = await businessProfileRepository.getProfile();
-
-        if (profile) {
-          const enabled = profile.tax_enabled === 1;
-          const rate = Number(profile.tax_rate);
-
-          setTaxEnabled(enabled);
-          setTaxRate(
-            enabled && Number.isFinite(rate) && rate >= 0
-              ? Math.min(rate, 100)
-              : 0,
-          );
-        }
-      } catch {
-        setTaxEnabled(false);
-        setTaxRate(0);
-        Alert.alert(
-          'Tax settings unavailable',
-          'Automatic tax has been disabled for this checkout. Check your business profile settings.',
-        );
-      } finally {
-        setProfileLoading(false);
-      }
-    }, []);
-
+    void loadProducts();
+    void loadTaxSettings();
+  }, [loadProducts, loadTaxSettings]);
 
   const filteredProducts = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -148,6 +138,9 @@ const NewSaleScreen = ({ navigation }: Props) => {
     });
   }, [products, search]);
 
+  // Keep the remainder of your existing NewSaleScreen component here,
+  // starting from the subtotal useMemo, followed by checkout handlers,
+  // JSX and the complete existing StyleSheet.
   const subtotal = useMemo(
     () =>
       roundAmount(

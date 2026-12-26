@@ -1,4 +1,3 @@
-
 import React from 'react';
 import {
   NavigationContainer,
@@ -8,7 +7,6 @@ import {
 } from '@react-navigation/native-stack';
 import {
   createBottomTabNavigator,
-  type BottomTabBarIconProps,
 } from '@react-navigation/bottom-tabs';
 import {
   Text,
@@ -38,23 +36,29 @@ import theme from '../../theme';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
-const DashboardTabIcon = ({ color }: BottomTabBarIconProps) => (
+interface TabIconProps {
+  color: string;
+  size: number;
+  focused: boolean;
+}
+
+const DashboardTabIcon = ({ color }: TabIconProps) => (
   <Text style={[styles.tabIconText, { color }]}>⌂</Text>
 );
 
-const SalesTabIcon = ({ color }: BottomTabBarIconProps) => (
+const SalesTabIcon = ({ color }: TabIconProps) => (
   <Text style={[styles.tabIconText, { color }]}>▤</Text>
 );
 
-const ProductsTabIcon = ({ color }: BottomTabBarIconProps) => (
+const ProductsTabIcon = ({ color }: TabIconProps) => (
   <Text style={[styles.tabIconText, { color }]}>▦</Text>
 );
 
-const InventoryTabIcon = ({ color }: BottomTabBarIconProps) => (
+const InventoryTabIcon = ({ color }: TabIconProps) => (
   <Text style={[styles.tabIconText, { color }]}>▥</Text>
 );
 
-const SettingsTabIcon = ({ color }: BottomTabBarIconProps) => (
+const SettingsTabIcon = ({ color }: TabIconProps) => (
   <Text style={[styles.tabIconText, { color }]}>⚙</Text>
 );
 
