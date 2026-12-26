@@ -1,3 +1,4 @@
+
 import React from 'react';
 import {
   NavigationContainer,
@@ -7,11 +8,13 @@ import {
 } from '@react-navigation/native-stack';
 import {
   createBottomTabNavigator,
+  type BottomTabBarIconProps,
 } from '@react-navigation/bottom-tabs';
 import {
   Text,
   StyleSheet,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import DashboardScreen from '../../features/dashboard/DashboardScreen';
 import ProductListScreen from '../../features/catalog/ProductListScreen';
@@ -35,42 +38,58 @@ import theme from '../../theme';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
-const tabIcons: Record<keyof MainTabParamList, string> = {
-  Dashboard: '⌂',
-  Sales: '▤',
-  Products: '▦',
-  Inventory: '▥',
-  Settings: '⚙',
-};
+const DashboardTabIcon = ({ color }: BottomTabBarIconProps) => (
+  <Text style={[styles.tabIconText, { color }]}>⌂</Text>
+);
+
+const SalesTabIcon = ({ color }: BottomTabBarIconProps) => (
+  <Text style={[styles.tabIconText, { color }]}>▤</Text>
+);
+
+const ProductsTabIcon = ({ color }: BottomTabBarIconProps) => (
+  <Text style={[styles.tabIconText, { color }]}>▦</Text>
+);
+
+const InventoryTabIcon = ({ color }: BottomTabBarIconProps) => (
+  <Text style={[styles.tabIconText, { color }]}>▥</Text>
+);
+
+const SettingsTabIcon = ({ color }: BottomTabBarIconProps) => (
+  <Text style={[styles.tabIconText, { color }]}>⚙</Text>
+);
 
 const MainTabs = () => {
+  const insets = useSafeAreaInsets();
+
+  const bottomInset = Math.max(insets.bottom, 0);
+  const tabBarHeight = 58 + bottomInset;
+  const tabBarBottomPadding = bottomInset > 0 ? bottomInset : 6;
+
   return (
     <Tab.Navigator
       initialRouteName="Dashboard"
-      screenOptions={({ route }) => ({
+      screenOptions={{
         headerShown: false,
-
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.textSecondary,
-
-        tabBarStyle: styles.tabBar,
+        tabBarHideOnKeyboard: true,
+        tabBarStyle: [
+          styles.tabBar,
+          {
+            height: tabBarHeight,
+            paddingBottom: tabBarBottomPadding,
+          },
+        ],
         tabBarLabelStyle: styles.tabLabel,
         tabBarIconStyle: styles.tabIcon,
-
-        tabBarHideOnKeyboard: true,
-
-        tabBarIcon: ({ color }) => (
-          <Text style={[styles.tabIconText, { color }]}>
-            {tabIcons[route.name]}
-          </Text>
-        ),
-      })}
+      }}
     >
       <Tab.Screen
         name="Dashboard"
         component={DashboardScreen as React.ComponentType<any>}
         options={{
           title: 'Home',
+          tabBarIcon: DashboardTabIcon,
         }}
       />
 
@@ -79,6 +98,7 @@ const MainTabs = () => {
         component={SalesHistoryScreen as React.ComponentType<any>}
         options={{
           title: 'Sales',
+          tabBarIcon: SalesTabIcon,
         }}
       />
 
@@ -87,6 +107,7 @@ const MainTabs = () => {
         component={ProductListScreen as React.ComponentType<any>}
         options={{
           title: 'Products',
+          tabBarIcon: ProductsTabIcon,
         }}
       />
 
@@ -95,6 +116,7 @@ const MainTabs = () => {
         component={InventoryManagementScreen as React.ComponentType<any>}
         options={{
           title: 'Inventory',
+          tabBarIcon: InventoryTabIcon,
         }}
       />
 
@@ -103,6 +125,7 @@ const MainTabs = () => {
         component={SettingsTabScreen}
         options={{
           title: 'Settings',
+          tabBarIcon: SettingsTabIcon,
         }}
       />
     </Tab.Navigator>
@@ -163,9 +186,7 @@ const RootNavigator = () => {
 
 const styles = StyleSheet.create({
   tabBar: {
-    height: 66,
-    paddingTop: 7,
-    paddingBottom: 7,
+    paddingTop: 6,
     backgroundColor: theme.colors.surface,
     borderTopColor: theme.colors.border,
     borderTopWidth: 1,
