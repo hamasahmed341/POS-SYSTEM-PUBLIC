@@ -247,6 +247,7 @@ const ReportsScreen = (_props: Props) => {
   );
 
   const hasSales = (summary?.salesCount ?? 0) > 0;
+  const hasRefunds = (summary?.refundsCount ?? 0) > 0;
 
   return (
     <ScreenContainer style={styles.screen}>
@@ -371,6 +372,13 @@ const ReportsScreen = (_props: Props) => {
                 />
 
                 <SummaryCard
+                  title="Refunded"
+                  value={formatCurrency(summary?.refundAmount ?? 0)}
+                  description={`${summary?.refundsCount ?? 0} refunds issued`}
+                  color={theme.colors.danger}
+                />
+
+                <SummaryCard
                   title="Estimated profit"
                   value={formatCurrency(
                     summary?.estimatedProfit ?? 0,
@@ -388,7 +396,6 @@ const ReportsScreen = (_props: Props) => {
                   value={String(summary?.salesCount ?? 0)}
                   description="Completed and pending sales"
                   color={theme.colors.text}
-                  fullWidth
                 />
               </View>
             </View>
@@ -526,18 +533,21 @@ const ReportsScreen = (_props: Props) => {
               </View>
             </View>
 
-            {!hasSales ? (
+            {!hasSales && !hasRefunds ? (
               <View style={styles.noSalesNote}>
                 <Text style={styles.noSalesText}>
-                  No transactions were recorded during this period.
+                  No sales or refunds were recorded during this period.
                 </Text>
               </View>
             ) : null}
 
             <Text style={styles.disclaimer}>
-              Estimated profit is calculated using recorded purchase
-              prices, item discounts and sale discounts. It does not
-              include operating expenses.
+              Refunded amounts are based on refund records created
+              during the selected period. Sales revenue excludes
+              cancelled and refunded invoices. Estimated profit is
+              calculated using recorded purchase prices, item
+              discounts and sale discounts. It does not include
+              operating expenses or refund-related losses.
             </Text>
           </>
         )}

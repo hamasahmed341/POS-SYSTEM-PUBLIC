@@ -11,6 +11,8 @@ export interface ReportSummary {
   collected: number;
   outstanding: number;
   estimatedProfit: number;
+  refundAmount: number;
+  refundsCount: number;
 }
 
 export interface SalesTrendPoint {

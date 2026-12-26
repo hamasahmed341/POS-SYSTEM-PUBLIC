@@ -21,6 +21,11 @@ interface CollectedRow {
   collected: number;
 }
 
+interface RefundSummaryRow {
+  refund_amount: number;
+  refunds_count: number;
+}
+
 interface TrendRow {
   period: string;
   revenue: number;
@@ -55,6 +60,7 @@ const getSummary = async (
 ): Promise<ReportSummary> => {
   const salesFilter = getDateCondition('s.created_at', range);
   const paymentFilter = getDateCondition('p.created_at', range);
+  const refundFilter = getDateCondition('r.created_at', range);
 
   const summaryResult = await database.executeAsync<
     DatabaseRow<SummaryRow>
@@ -97,8 +103,20 @@ const getSummary = async (
     paymentFilter.params,
   );
 
+  const refundsResult = await database.executeAsync<
+    DatabaseRow<RefundSummaryRow>
+  >(
+    `SELECT
+       COALESCE(SUM(r.amount), 0) AS refund_amount,
+       COUNT(r.id) AS refunds_count
+     FROM refunds r
+     WHERE ${refundFilter.condition}`,
+    refundFilter.params,
+  );
+
   const summary = summaryResult.rows._array[0];
   const collected = collectedResult.rows._array[0];
+  const refundSummary = refundsResult.rows._array[0];
 
   return {
     salesCount: Number(summary?.sales_count ?? 0),
@@ -106,6 +124,8 @@ const getSummary = async (
     collected: Number(collected?.collected ?? 0),
     outstanding: Number(summary?.outstanding ?? 0),
     estimatedProfit: Number(summary?.estimated_profit ?? 0),
+    refundAmount: Number(refundSummary?.refund_amount ?? 0),
+    refundsCount: Number(refundSummary?.refunds_count ?? 0),
   };
 };
 
@@ -117,7 +137,7 @@ const getSalesTrend = async (
 
   const periodExpression = isAllTime
     ? "strftime('%Y-%m', s.created_at)"
-    : "date(s.created_at)";
+    : 'date(s.created_at)';
 
   const limit = isAllTime
     ? 12
@@ -139,13 +159,11 @@ const getSalesTrend = async (
     [...filter.params, limit],
   );
 
-  return result.rows._array
-    .reverse()
-    .map(item => ({
-      period: item.period,
-      revenue: Number(item.revenue ?? 0),
-      salesCount: Number(item.sales_count ?? 0),
-    }));
+  return result.rows._array.reverse().map(item => ({
+    period: item.period,
+    revenue: Number(item.revenue ?? 0),
+    salesCount: Number(item.sales_count ?? 0),
+  }));
 };
 
 const getTopProducts = async (
