@@ -4,6 +4,7 @@ import {
   Alert,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -25,6 +26,8 @@ const BusinessProfileScreen = ({ navigation }: Props) => {
   const [businessName, setBusinessName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [taxEnabled, setTaxEnabled] = useState(false);
+  const [taxRate, setTaxRate] = useState('0');
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -45,6 +48,8 @@ const BusinessProfileScreen = ({ navigation }: Props) => {
         setBusinessName(profile.business_name);
         setPhone(profile.phone ?? '');
         setAddress(profile.address ?? '');
+        setTaxEnabled(profile.tax_enabled === 1);
+        setTaxRate(String(profile.tax_rate ?? 0));
       }
     } catch (loadError) {
       setError(
@@ -70,6 +75,21 @@ const BusinessProfileScreen = ({ navigation }: Props) => {
       return;
     }
 
+    const parsedTaxRate = Number(taxRate);
+
+    if (
+      taxEnabled &&
+      (!Number.isFinite(parsedTaxRate) ||
+        parsedTaxRate < 0 ||
+        parsedTaxRate > 100)
+    ) {
+      Alert.alert(
+        'Invalid tax rate',
+        'Enter a tax rate between 0 and 100.',
+      );
+      return;
+    }
+
     try {
       setSaving(true);
       setError('');
@@ -78,11 +98,13 @@ const BusinessProfileScreen = ({ navigation }: Props) => {
         business_name: businessName,
         phone,
         address,
+        tax_enabled: taxEnabled,
+        tax_rate: taxEnabled ? parsedTaxRate : 0,
       });
 
       Alert.alert(
         'Profile saved',
-        'Your business information has been saved.',
+        'Your business settings have been saved.',
         [
           {
             text: 'Done',
@@ -134,7 +156,7 @@ const BusinessProfileScreen = ({ navigation }: Props) => {
         <View style={styles.headerInformation}>
           <Text style={styles.title}>Business Profile</Text>
           <Text style={styles.subtitle}>
-            Set up your shop information.
+            Manage your shop and tax settings.
           </Text>
         </View>
       </View>
@@ -233,6 +255,58 @@ const BusinessProfileScreen = ({ navigation }: Props) => {
               <Text style={styles.currencyText}>PKR</Text>
             </View>
           </View>
+        </View>
+
+        <View style={styles.taxCard}>
+          <View style={styles.taxHeader}>
+            <View style={styles.taxHeaderText}>
+              <Text style={styles.sectionTitle}>Sales tax</Text>
+              <Text style={styles.taxDescription}>
+                Configure tax applied during checkout.
+              </Text>
+            </View>
+
+            <Switch
+              value={taxEnabled}
+              onValueChange={setTaxEnabled}
+              trackColor={{
+                false: theme.colors.border,
+                true: theme.colors.primary,
+              }}
+              thumbColor={theme.colors.white}
+            />
+          </View>
+
+          {taxEnabled ? (
+            <View style={styles.taxInputContainer}>
+              <Text style={styles.label}>Tax rate (%)</Text>
+
+              <View style={styles.taxInputWrapper}>
+                <TextInput
+                  style={styles.taxInput}
+                  value={taxRate}
+                  onChangeText={setTaxRate}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  placeholderTextColor={theme.colors.textSecondary}
+                  maxLength={6}
+                />
+
+                <Text style={styles.percentSymbol}>%</Text>
+              </View>
+
+              <Text style={styles.taxHint}>
+                This percentage will be used to calculate tax on new
+                sales. You can still review the amount at checkout.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.taxDisabledNotice}>
+              <Text style={styles.taxDisabledText}>
+                Tax is disabled. No automatic tax will be added to sales.
+              </Text>
+            </View>
+          )}
         </View>
 
         <TouchableOpacity
@@ -346,15 +420,15 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border,
     borderRadius: 17,
     padding: theme.spacing.lg,
+    marginBottom: theme.spacing.lg,
   },
   sectionTitle: {
     color: theme.colors.text,
     fontSize: 16,
     fontWeight: '800',
-    marginBottom: theme.spacing.lg,
   },
   field: {
-    marginBottom: theme.spacing.lg,
+    marginTop: theme.spacing.lg,
   },
   label: {
     color: theme.colors.text,
@@ -383,6 +457,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
     paddingTop: theme.spacing.lg,
+    marginTop: theme.spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -408,13 +483,80 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
+  taxCard: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 17,
+    padding: theme.spacing.lg,
+    marginBottom: theme.spacing.lg,
+  },
+  taxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  taxHeaderText: {
+    flex: 1,
+    paddingRight: theme.spacing.md,
+  },
+  taxDescription: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
+    lineHeight: 17,
+    marginTop: 5,
+  },
+  taxInputContainer: {
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    marginTop: theme.spacing.lg,
+    paddingTop: theme.spacing.lg,
+  },
+  taxInputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 11,
+    backgroundColor: theme.colors.background,
+    paddingHorizontal: theme.spacing.md,
+  },
+  taxInput: {
+    flex: 1,
+    height: 48,
+    color: theme.colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  percentSymbol: {
+    color: theme.colors.textSecondary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  taxHint: {
+    color: theme.colors.textSecondary,
+    fontSize: 10,
+    lineHeight: 16,
+    marginTop: theme.spacing.sm,
+  },
+  taxDisabledNotice: {
+    backgroundColor: theme.colors.background,
+    borderRadius: 10,
+    padding: theme.spacing.md,
+    marginTop: theme.spacing.md,
+  },
+  taxDisabledText: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
+    lineHeight: 17,
+  },
   saveButton: {
     minHeight: 52,
     backgroundColor: theme.colors.primary,
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: theme.spacing.xl,
+    marginTop: theme.spacing.sm,
   },
   disabledButton: {
     opacity: 0.65,

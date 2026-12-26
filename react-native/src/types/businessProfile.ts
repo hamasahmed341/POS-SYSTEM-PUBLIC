@@ -16,4 +16,6 @@ export interface SaveBusinessProfileInput {
   business_name: string;
   phone?: string | null;
   address?: string | null;
+  tax_enabled?: boolean;
+  tax_rate?: number;
 }
