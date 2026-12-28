@@ -117,10 +117,10 @@ const NewSaleScreen = ({ navigation }: Props) => {
     }
   }, []);
 
-  useEffect(() => {
-    void loadProducts();
-    void loadTaxSettings();
-  }, [loadProducts, loadTaxSettings]);
+useEffect(() => {
+  loadProducts().catch(() => undefined);
+  loadTaxSettings().catch(() => undefined);
+}, [loadProducts, loadTaxSettings]);
 
   const filteredProducts = useMemo(() => {
     const keyword = search.trim().toLowerCase();

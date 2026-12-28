@@ -1,15 +1,34 @@
+import type { SQLiteValue } from 'react-native-nitro-sqlite';
+
 import database from '../connection/database';
 import type { MigrationRow } from '../types';
 
 import initialSchemaMigration from './001_initial_schema';
 import refundsMigration from './002_refunds';
 
-const migrations = [
+interface Migration {
+  version: number;
+  name: string;
+  statements: string[];
+}
+
+type IntegrityCheckRow = Record<string, SQLiteValue> & {
+  integrity_check: string;
+};
+
+type ForeignKeyCheckRow = Record<string, SQLiteValue> & {
+  table: string;
+  rowid: number;
+  parent: string;
+  fkid: number;
+};
+
+const migrations: Migration[] = [
   initialSchemaMigration,
   refundsMigration,
 ];
 
-const initializeDatabase = async (): Promise<void> => {
+const runMigrations = async (): Promise<void> => {
   await database.executeAsync('PRAGMA foreign_keys = ON');
 
   await database.executeAsync(`
@@ -48,10 +67,56 @@ const initializeDatabase = async (): Promise<void> => {
 
       await database.executeAsync('COMMIT');
     } catch (error) {
-      await database.executeAsync('ROLLBACK');
+      try {
+        await database.executeAsync('ROLLBACK');
+      } catch (rollbackError) {
+        console.error(
+          'Database migration rollback failed:',
+          rollbackError,
+        );
+      }
+
       throw error;
     }
   }
+};
+
+const verifyDatabaseIntegrity = async (): Promise<void> => {
+  const integrityResult =
+    await database.executeAsync<IntegrityCheckRow>(
+      'PRAGMA integrity_check',
+    );
+
+  const integrityStatus =
+    integrityResult.rows._array[0]?.integrity_check;
+
+  if (integrityStatus !== 'ok') {
+    throw new Error(
+      `Database integrity check failed: ${
+        integrityStatus ?? 'Unknown database error'
+      }`,
+    );
+  }
+
+  const foreignKeyResult =
+    await database.executeAsync<ForeignKeyCheckRow>(
+      'PRAGMA foreign_key_check',
+    );
+
+  const foreignKeyErrors = foreignKeyResult.rows._array;
+
+  if (foreignKeyErrors.length > 0) {
+    const firstError = foreignKeyErrors[0];
+
+    throw new Error(
+      `Database relationship check failed in table "${firstError.table}".`,
+    );
+  }
+};
+
+const initializeDatabase = async (): Promise<void> => {
+  await runMigrations();
+  await verifyDatabaseIntegrity();
 };
 
 export default initializeDatabase;
